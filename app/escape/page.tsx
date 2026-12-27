@@ -345,6 +345,13 @@ export default function EscapePage() {
     setFeathers(START_FEATHERS);
     resetLevelState();
   };
+  // Tap the room label to jump to the first level of the next room.
+  const nextRoom = () => {
+    const target = (level.room + 1) % ROOMS.length;
+    const idx = LEVELS.findIndex((l) => l.room === target);
+    setLevelIndex(idx < 0 ? 0 : idx);
+    resetLevelState();
+  };
 
   let typedCursor = 0;
   const wordSlots = answerLetters.map(({ ch, i }) => (shown.has(i) ? { i, ch, revealed: true } : { i, ch: typed[typedCursor++] ?? '', revealed: false }));
@@ -359,9 +366,12 @@ export default function EscapePage() {
       <div className="w-full max-w-[420px] min-h-screen sm:min-h-0 sm:rounded-[28px] overflow-hidden bg-[#f6efe4] shadow-2xl flex flex-col">
         <header className="bg-white px-4 pt-4 pb-3">
           <div className="flex items-center justify-between">
-            <Link href="/" className="text-[#8a6b4f] text-xs font-bold tracking-wide hover:underline">
-              {ROOMS[level.room]}
-            </Link>
+            <div className="flex items-center gap-2 text-[#8a6b4f] text-xs font-bold tracking-wide">
+              <Link href="/" className="hover:underline" title="Home">⌂</Link>
+              <button onClick={nextRoom} title="Jump to the next room" className="hover:underline">
+                {ROOMS[level.room]} ▸
+              </button>
+            </div>
             <div className="text-center">
               <div className="text-[#c7a98f] text-[11px] font-extrabold tracking-widest">MISTAKES</div>
               <div className="flex gap-2 mt-1 justify-center">
