@@ -150,12 +150,18 @@ export default function Home() {
         <p className="text-center text-gray-500 mb-3">
           Your friendly language tutor
         </p>
-        <div className="flex justify-center mb-6">
+        <div className="flex flex-wrap justify-center gap-2 mb-6">
           <Link
             href="/riddle"
             className="inline-flex items-center gap-2 rounded-full bg-[#f3e6d4] text-[#8a6b4f] px-4 py-1.5 text-sm font-bold shadow hover:bg-[#ecdcc5]"
           >
             🔍 Mystery Riddles — picture puzzle game
+          </Link>
+          <Link
+            href="/escape"
+            className="inline-flex items-center gap-2 rounded-full bg-[#1c1b19] text-[#f6efe4] px-4 py-1.5 text-sm font-bold shadow hover:bg-[#333]"
+          >
+            🗝️ Mystery Escape — hidden-letter puzzles
           </Link>
         </div>
 
