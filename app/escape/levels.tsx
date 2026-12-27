@@ -1,14 +1,16 @@
 import type { ReactNode } from 'react';
 
 /* ------------------------------------------------------------------ */
-/*  Overlap Letters: each piece is a complete little drawing on its    */
-/*  own. Drag them onto each other and a letter appears.               */
+/*  Gap Letters: negative space.                                       */
+/*  Every piece is a black silhouette (a creature or a thing). The     */
+/*  letter's strokes are cut out of each piece by a mask, so when the  */
+/*  pieces are fitted together the paper-coloured gap between them     */
+/*  spells the letter. Alone, a piece only shows a few straight edges. */
 /*  Pieces are drawn in "solved" coordinates; the scene keeps an       */
-/*  offset per piece and the level is solved when every offset is the  */
-/*  same (the composition may sit anywhere on the paper).              */
+/*  offset per piece and is solved when every offset agrees.           */
 /* ------------------------------------------------------------------ */
 
-export type Piece = { start: [number, number]; draw: () => ReactNode };
+export type Piece = { body: string; deco?: () => ReactNode };
 
 export type Level = {
   room: number;
@@ -16,225 +18,134 @@ export type Level = {
   answer: string;
   options: string[];
   note?: string;
+  cut: () => ReactNode; // letter strokes, as mask content (black = cut away)
   pieces: Record<string, Piece>;
 };
 
 export const ROOMS = ['ROOM 1 · EASY', 'ROOM 2 · MEDIUM', 'ROOM 3 · HARD'];
 export const INK = '#141414';
 export const PAPER = '#e9e5dc';
-const W = 14; // letter stroke width
+const W = 16; // letter stroke width (the gap)
 const ABC = (s: string) => s.split('');
 
-const Thick = ({ d }: { d: string }) => <path d={d} strokeWidth={W} stroke={INK} fill="none" strokeLinecap="round" strokeLinejoin="round" />;
-const Thin = ({ d, w = 3.5, fill = 'none', color = INK }: { d: string; w?: number; fill?: string; color?: string }) => (
-  <path d={d} strokeWidth={w} stroke={color} fill={fill} strokeLinecap="round" strokeLinejoin="round" />
+const Eye = ({ x, y, r = 3.4 }: { x: number; y: number; r?: number }) => <circle cx={x} cy={y} r={r} fill={PAPER} stroke="none" />;
+const Smile = ({ x, y, w = 10 }: { x: number; y: number; w?: number }) => (
+  <path d={`M${x - w / 2} ${y} q${w / 2} ${w * 0.5} ${w} 0`} stroke={PAPER} strokeWidth={2.2} fill="none" />
 );
-const Eye = ({ x, y, r = 3.2 }: { x: number; y: number; r?: number }) => <circle cx={x} cy={y} r={r} fill={INK} stroke="none" />;
-const Leaf = ({ x, y, angle = 0, len = 26 }: { x: number; y: number; angle?: number; len?: number }) => (
-  <g transform={`translate(${x} ${y}) rotate(${angle})`}>
-    <Thin d={`M0 0 Q${len * 0.5} ${-len * 0.42} ${len} 0 Q${len * 0.5} ${len * 0.42} 0 0 Z`} fill={PAPER} />
-    <Thin d={`M3 0 H${len - 4}`} w={2} />
-  </g>
+const Ear = ({ x, y, dir = 1, size = 14 }: { x: number; y: number; dir?: number; size?: number }) => (
+  <path d={`M${x} ${y} l${dir * size * 0.6} ${-size} l${dir * size * 0.8} ${size * 0.85} Z`} fill={INK} stroke="none" />
 );
-const Roots = ({ x, y }: { x: number; y: number }) => <Thin d={`M${x} ${y} l-16 12 M${x} ${y} l16 12 M${x} ${y} l-5 16`} w={5} />;
-const Trunk = ({ x = 130, top = 56, bottom = 146 }: { x?: number; top?: number; bottom?: number }) => (
-  <g>
-    <Thick d={`M${x} ${top} V${bottom}`} />
-    <Roots x={x} y={bottom} />
-    <ellipse cx={x} cy={(top + bottom) / 2 + 10} rx={2.2} ry={4} fill={PAPER} stroke="none" />
-  </g>
-);
-const Post = ({ x = 128, top = 54, bottom = 148, w = 20 }: { x?: number; top?: number; bottom?: number; w?: number }) => (
-  <g>
-    <rect x={x} y={top} width={w} height={bottom - top} rx={3} fill={INK} stroke="none" />
-    <path d={`M${x - 2} ${top} L${x + w / 2} ${top - 10} L${x + w + 2} ${top} Z`} fill={INK} stroke="none" />
-    <Thin d={`M${x + 5} ${top + 14} v30 M${x + w - 5} ${top + 40} v30`} w={1.5} color={PAPER} />
-  </g>
-);
-const Moon = () => (
-  <g>
-    <Thick d="M160 60 A40 40 0 0 0 160 140" />
-    <Eye x={128} y={94} />
-    <Thin d="M126 106 q4 4 8 0" w={2.5} />
-  </g>
-);
-const Banana = () => (
-  <g>
-    <Thick d="M160 60 A40 40 0 0 1 160 140" />
-    <Thin d="M160 60 l-4 -10" w={5} />
-    <Eye x={196} y={86} r={2} /><Eye x={199} y={104} r={2} /><Eye x={194} y={120} r={2} />
-  </g>
-);
+const Tail = ({ d }: { d: string }) => <path d={d} stroke={INK} strokeWidth={6} fill="none" strokeLinecap="round" />;
+const Cut = ({ d }: { d: string }) => <path d={d} stroke="black" strokeWidth={W} fill="none" strokeLinecap="butt" strokeLinejoin="miter" />;
+const Joint = ({ x, y }: { x: number; y: number }) => <circle cx={x} cy={y} r={W / 2} fill="black" stroke="none" />;
 
 const RAW: Omit<Level, 'prompt'>[] = [
   /* ---------------- ROOM 1 ---------------- */
   {
-    room: 0, answer: 'T', options: ABC('TFILEYJHK'), note: '나뭇가지와 줄기를 포개면 T.',
+    room: 0, answer: 'T', options: ABC('TFILJYHKE'), note: '박쥐 아래에 고양이 두 마리를 나란히 붙이면 틈이 T.',
+    cut: () => <><Cut d="M100 62 H220" /><Cut d="M160 62 V170" /></>,
     pieces: {
-      branch: { start: [-62, 64], draw: () => (
-        <g>
-          <Thick d="M116 62 H204" />
-          <Thin d="M140 62 l-6 -12 M184 62 l6 -12" w={5} />
-          <Leaf x={128} y={55} angle={-60} len={24} /><Leaf x={196} y={55} angle={-120} len={24} />
-        </g>
-      ) },
-      trunk: { start: [74, -18], draw: () => <Trunk x={160} top={62} bottom={146} /> },
+      bat: { body: 'M100 62 H220 Q238 60 236 40 Q232 16 200 20 Q180 6 160 14 Q140 6 120 20 Q88 16 84 40 Q82 60 100 62 Z',
+        deco: () => <><Eye x={148} y={40} /><Eye x={172} y={40} /><Ear x={112} y={22} /><Ear x={190} y={22} dir={-1} /></> },
+      catL: { body: 'M100 62 H160 V166 H110 Q94 168 92 150 Q88 110 100 62 Z',
+        deco: () => <><Eye x={126} y={96} /><Eye x={142} y={96} /><Smile x={134} y={106} /><Tail d="M92 150 q-18 8 -10 26" /></> },
+      catR: { body: 'M160 62 H220 Q232 110 228 150 Q226 168 210 166 H160 Z',
+        deco: () => <><Eye x={178} y={96} /><Eye x={194} y={96} /><Smile x={186} y={106} /><Tail d="M228 150 q18 8 10 26" /></> },
     },
   },
   {
-    room: 0, answer: 'V', options: ABC('VWUYXNAKM'), note: '이파리 두 장의 잎맥을 겹치면 V.',
+    room: 0, answer: 'V', options: ABC('VWUYXNAKM'), note: '상어 지느러미 두 개 사이에 피자 조각을 끼우면 V.',
+    cut: () => <><Cut d="M120 40 L160 150" /><Cut d="M200 40 L160 150" /><Joint x={160} y={150} /></>,
     pieces: {
-      a: { start: [-70, -8], draw: () => (
-        <g>
-          <Thin d="M126 52 Q110 100 160 138 Q172 90 126 52 Z" fill={PAPER} />
-          <Thick d="M132 62 L160 138" />
-          <Thin d="M139 80 l-10 -2 M146 98 l-11 -1 M153 116 l-10 0" w={2.5} />
-        </g>
-      ) },
-      b: { start: [72, 6], draw: () => (
-        <g>
-          <Thin d="M194 52 Q210 100 160 138 Q148 90 194 52 Z" fill={PAPER} />
-          <Thick d="M188 62 L160 138" />
-          <Thin d="M181 80 l10 -2 M174 98 l11 -1 M167 116 l10 0" w={2.5} />
-          <Eye x={196} y={70} r={2.5} /><Thin d="M191 72 l-6 4" w={2} />
-        </g>
-      ) },
+      slice: { body: 'M120 40 Q160 26 200 40 L160 150 Z', deco: () => <><Eye x={150} y={64} /><Eye x={170} y={64} /><Smile x={160} y={76} /></> },
+      finL: { body: 'M120 40 L160 150 Q150 168 130 162 Q92 152 90 100 Q86 58 120 40 Z', deco: () => <Eye x={116} y={104} /> },
+      finR: { body: 'M200 40 L160 150 Q170 168 190 162 Q228 152 230 100 Q234 58 200 40 Z', deco: () => <Eye x={204} y={104} /> },
     },
   },
   {
-    room: 0, answer: 'O', options: ABC('OCDGQUJSB'), note: '달과 바나나를 포개면 둥근 O.',
-    pieces: { moon: { start: [-64, 0], draw: () => <Moon /> }, banana: { start: [66, 8], draw: () => <Banana /> } },
-  },
-  {
-    room: 0, answer: 'A', options: ABC('AVMNHWXRK'), note: '산 중턱에 통나무를 걸치면 A.',
+    room: 0, answer: 'O', options: ABC('OCDGQUJSB'), note: '공을 가운데 두고 초승달 두 개로 감싸면 둥근 틈이 O.',
+    cut: () => <circle cx={160} cy={100} r={42} stroke="black" strokeWidth={W} fill="none" />,
     pieces: {
-      mountain: { start: [-10, -22], draw: () => (
-        <g>
-          <Thick d="M116 146 L160 56 L204 146" />
-          <Thin d="M148 80 l6 4 l6 -4 l6 4 l6 -4" w={2.5} color={PAPER} />
-          <Thin d="M160 56 v-16 h12 l-12 6" w={3} />
-        </g>
-      ) },
-      log: { start: [60, 52], draw: () => (
-        <g>
-          <Thick d="M132 112 H188" />
-          <circle cx={130} cy={112} r={7} fill={PAPER} stroke={INK} strokeWidth={3} /><circle cx={130} cy={112} r={2.5} fill={INK} stroke="none" />
-          <Thin d="M150 106 h8 M164 118 h10" w={1.5} color={PAPER} />
-        </g>
-      ) },
+      ball: { body: 'M160 64 A36 36 0 1 1 159.9 64 Z', deco: () => <><Eye x={150} y={94} /><Eye x={170} y={94} /><Smile x={160} y={106} /></> },
+      moonL: { body: 'M160 50 A50 50 0 0 0 160 150 Q130 172 100 150 Q70 100 100 50 Q130 28 160 50 Z', deco: () => <><Eye x={110} y={92} /><Smile x={112} y={104} w={8} /></> },
+      moonR: { body: 'M160 50 A50 50 0 0 1 160 150 Q190 172 220 150 Q250 100 220 50 Q190 28 160 50 Z', deco: () => <><Eye x={210} y={92} /><Smile x={208} y={104} w={8} /></> },
     },
   },
 
   /* ---------------- ROOM 2 ---------------- */
   {
-    room: 1, answer: 'H', options: ABC('HNMKAUTXE'), note: '울타리 말뚝 두 개 사이에 애벌레를 놓으면 H.',
+    room: 1, answer: 'A', options: ABC('AVMNHWXRK'), note: '지느러미 둘, 보석, 텐트. 네 조각을 맞추면 A.',
+    cut: () => <><Cut d="M160 46 L116 158" /><Cut d="M160 46 L204 158" /><Cut d="M132 118 H188" /><Joint x={160} y={46} /></>,
     pieces: {
-      p1: { start: [-80, 0], draw: () => <g><Thick d="M130 60 V146" /><path d="M121 62 L130 46 L139 62 Z" fill={INK} stroke="none" /></g> },
-      p2: { start: [78, 6], draw: () => <g><Thick d="M190 60 V146" /><path d="M181 62 L190 46 L199 62 Z" fill={INK} stroke="none" /></g> },
-      bug: { start: [-6, 60], draw: () => (
-        <g>
-          <Thick d="M136 100 H184" />
-          <circle cx={180} cy={98} r={2.2} fill={PAPER} stroke="none" />
-          <Thin d="M184 104 l6 8 M186 96 l8 -6 M142 107 v6 M152 107 v6 M162 107 v6 M172 107 v6" w={2.5} />
-        </g>
-      ) },
+      gem: { body: 'M160 46 L132 118 H188 Z', deco: () => <><Eye x={153} y={102} r={2.6} /><Eye x={167} y={102} r={2.6} /></> },
+      tent: { body: 'M132 118 H188 L204 158 Q160 178 116 158 Z', deco: () => <><Eye x={150} y={142} /><Eye x={170} y={142} /><Smile x={160} y={154} /></> },
+      finL: { body: 'M160 46 L116 158 Q100 172 86 156 Q70 110 100 70 Q120 40 160 46 Z', deco: () => <Eye x={114} y={110} /> },
+      finR: { body: 'M160 46 L204 158 Q220 172 234 156 Q250 110 220 70 Q200 40 160 46 Z', deco: () => <Eye x={206} y={110} /> },
     },
   },
   {
-    room: 1, answer: 'B', options: ABC('BDPRSEOGK'), note: '눈사람 앞에 말뚝을 세우면 왼쪽이 가려져 B.',
+    room: 1, answer: 'X', options: ABC('XKVYZTNWH'), note: '네 마리 박쥐가 코를 맞대면 X.',
+    cut: () => <><Cut d="M116 46 L204 154" /><Cut d="M204 46 L116 154" /></>,
     pieces: {
-      snowman: { start: [50, -14], draw: () => (
-        <g>
-          <circle cx={166} cy={78} r={24} fill={PAPER} stroke={INK} strokeWidth={12} />
-          <circle cx={170} cy={124} r={28} fill={PAPER} stroke={INK} strokeWidth={12} />
-          <Eye x={160} y={74} /><Eye x={172} y={74} /><Thin d="M166 80 l8 2 l-8 3" w={3} />
-          <Eye x={170} y={118} r={2.5} /><Eye x={170} y={130} r={2.5} />
-        </g>
-      ) },
-      post: { start: [-66, 30], draw: () => <Post x={130} top={42} bottom={156} w={20} /> },
+      top: { body: 'M116 46 L160 100 L204 46 Q160 22 116 46 Z',
+        deco: () => <><Eye x={148} y={56} /><Eye x={172} y={56} /><Ear x={126} y={36} size={12} /><Ear x={178} y={36} dir={-1} size={12} /></> },
+      bottom: { body: 'M116 154 L160 100 L204 154 Q160 178 116 154 Z', deco: () => <><Eye x={148} y={146} /><Eye x={172} y={146} /><Smile x={160} y={158} /></> },
+      left: { body: 'M116 46 L160 100 L116 154 Q92 100 116 46 Z', deco: () => <><Eye x={118} y={100} /><Tail d="M100 86 q-16 -6 -14 -22" /></> },
+      right: { body: 'M204 46 L160 100 L204 154 Q228 100 204 46 Z', deco: () => <><Eye x={202} y={100} /><Tail d="M220 86 q16 -6 14 -22" /></> },
     },
   },
   {
-    room: 1, answer: 'Y', options: ABC('YVTXKWILF'), note: '나는 새 아래에 줄기를 붙이면 Y.',
+    room: 1, answer: 'Y', options: ABC('YVTXKWILF'), note: '피자 조각 아래 양옆에 긴 조각 둘을 붙이면 Y.',
+    cut: () => <><Cut d="M120 40 L160 104" /><Cut d="M200 40 L160 104" /><Cut d="M160 104 V170" /><Joint x={160} y={104} /></>,
     pieces: {
-      bird: { start: [-10, -36], draw: () => (
-        <g>
-          <Thick d="M130 60 L160 98 L190 60" />
-          <circle cx={157} cy={88} r={2} fill={PAPER} stroke="none" />
-          <path d="M160 100 l-5 7 h10 Z" fill={INK} stroke="none" />
-        </g>
-      ) },
-      trunk: { start: [72, 32], draw: () => <Trunk x={160} top={98} bottom={148} /> },
+      slice: { body: 'M120 40 Q160 26 200 40 L160 104 Z', deco: () => <><Eye x={150} y={58} /><Eye x={170} y={58} /></> },
+      left: { body: 'M120 40 L160 104 V166 H118 Q90 162 92 120 Q90 70 120 40 Z', deco: () => <><Eye x={122} y={112} /><Smile x={126} y={124} w={8} /></> },
+      right: { body: 'M200 40 L160 104 V166 H202 Q230 162 228 120 Q230 70 200 40 Z', deco: () => <><Eye x={198} y={112} /><Smile x={194} y={124} w={8} /></> },
     },
   },
   {
-    room: 1, answer: 'C', options: ABC('CGOQDUSEB'), note: '검은 고양이가 튜브의 오른쪽을 가리면 C.',
+    room: 1, answer: 'K', options: ABC('KXHNYVWAM'), note: '기둥, 새, 물고기, 두더지. 네 조각을 맞추면 K.',
+    cut: () => <><Cut d="M120 36 V164" /><Cut d="M120 100 L204 40" /><Cut d="M120 100 L204 160" /><Joint x={120} y={100} /></>,
     pieces: {
-      ring: { start: [-66, 0], draw: () => (
-        <g>
-          <circle cx={160} cy={100} r={40} fill="none" stroke={INK} strokeWidth={W} />
-          <Thin d="M160 53 v14 M160 133 v14 M113 100 h14 M193 100 h14" w={3} color={PAPER} />
-        </g>
-      ) },
-      cat: { start: [70, 10], draw: () => (
-        <g>
-          <ellipse cx={216} cy={104} rx={36} ry={48} fill={INK} stroke="none" />
-          <circle cx={216} cy={48} r={20} fill={INK} stroke="none" />
-          <path d="M200 36 l-4 -18 l14 10 Z M232 36 l4 -18 l-14 10 Z" fill={INK} stroke="none" />
-          <Thin d="M250 130 q22 -6 16 -34" w={8} />
-          <circle cx={209} cy={46} r={3} fill="#f4f1ea" stroke="none" /><circle cx={223} cy={46} r={3} fill="#f4f1ea" stroke="none" />
-        </g>
-      ) },
+      pillar: { body: 'M120 36 V164 H100 Q82 160 84 140 Q80 100 84 60 Q82 40 100 36 Z', deco: () => <><Eye x={104} y={86} /><Eye x={104} y={100} r={2.6} /></> },
+      bird: { body: 'M120 36 V100 L204 40 Q220 30 216 16 Q200 4 180 14 Q150 14 120 36 Z', deco: () => <><Eye x={150} y={60} /><Eye x={166} y={54} /></> },
+      fish: { body: 'M120 100 L204 40 Q226 60 228 100 Q226 140 204 160 Z', deco: () => <><Eye x={150} y={100} /><Tail d="M228 100 l14 -10 M228 100 l14 10" /></> },
+      mole: { body: 'M120 100 V164 Q150 186 180 186 Q200 196 216 184 Q220 170 204 160 Z', deco: () => <><Eye x={150} y={146} /><Eye x={166} y={150} /></> },
     },
   },
 
   /* ---------------- ROOM 3 ---------------- */
   {
-    room: 2, answer: 'E', options: ABC('EFBLHTPKD'), note: '줄기 하나에 잔가지 세 개를 붙이면 E.',
+    room: 2, answer: 'Z', options: ABC('ZNSKXMWVA'), note: '새, 삼각 조각 둘, 땅. 네 조각을 맞추면 Z.',
+    cut: () => <><Cut d="M116 52 H204" /><Cut d="M204 52 L116 148" /><Cut d="M116 148 H204" /></>,
     pieces: {
-      trunk: { start: [-84, 0], draw: () => <Trunk x={130} top={56} bottom={146} /> },
-      t1: { start: [44, -36], draw: () => <g><Thick d="M134 56 H192" /><Leaf x={192} y={50} angle={-70} len={22} /></g> },
-      t2: { start: [60, 10], draw: () => <g><Thick d="M134 100 H182" /><Leaf x={182} y={100} angle={-20} len={22} /><Eye x={196} y={94} r={2} /></g> },
-      t3: { start: [30, 44], draw: () => <g><Thick d="M134 146 H192" /><Leaf x={192} y={146} angle={20} len={22} /><Thin d="M160 140 q-4 -8 4 -8 q6 0 2 8" w={2} /></g> },
+      bird: { body: 'M100 52 H220 Q236 40 226 22 Q200 8 160 14 Q120 8 94 22 Q84 40 100 52 Z',
+        deco: () => <><Eye x={148} y={32} /><Eye x={172} y={32} /><Ear x={108} y={22} size={10} /><Ear x={196} y={22} dir={-1} size={10} /></> },
+      triA: { body: 'M116 52 H204 L116 148 Q100 110 116 52 Z', deco: () => <><Eye x={136} y={80} /><Smile x={142} y={92} w={8} /></> },
+      triB: { body: 'M204 52 Q220 90 204 148 H116 Z', deco: () => <><Eye x={184} y={120} /><Smile x={178} y={132} w={8} /></> },
+      ground: { body: 'M100 148 H220 Q236 160 226 178 Q200 192 160 186 Q120 192 94 178 Q84 160 100 148 Z', deco: () => <><Eye x={148} y={168} /><Eye x={172} y={168} /></> },
     },
   },
   {
-    room: 2, answer: 'R', options: ABC('RPBKDHNAF'), note: '말뚝, 타이어, 기대 세운 막대기를 포개면 R.',
+    room: 2, answer: 'N', options: ABC('NMHKZVWXU'), note: '기둥 둘과 삼각 조각 둘을 맞추면 N.',
+    cut: () => <><Cut d="M120 40 V160" /><Cut d="M120 40 L200 160" /><Cut d="M200 40 V160" /></>,
     pieces: {
-      tire: { start: [70, -34], draw: () => (
-        <g>
-          <circle cx={164} cy={78} r={24} fill="none" stroke={INK} strokeWidth={W} />
-          <Thin d="M164 48 v8 M164 100 v8 M134 78 h8 M186 78 h8" w={2.5} color={PAPER} />
-        </g>
-      ) },
-      stick: { start: [66, 38], draw: () => <g><Thick d="M150 102 L192 148" /><circle cx={150} cy={102} r={6} fill={INK} stroke="none" /><Thin d="M172 126 l6 -5" w={3} /></g> },
-      post: { start: [-70, 8], draw: () => <Post x={128} top={54} bottom={148} w={20} /> },
+      left: { body: 'M120 40 V160 H104 Q86 150 90 120 Q84 70 92 48 Q98 36 120 40 Z', deco: () => <><Eye x={106} y={96} /><Eye x={106} y={110} r={2.6} /></> },
+      top: { body: 'M120 40 Q160 22 200 40 V160 Z', deco: () => <><Eye x={184} y={70} /><Smile x={186} y={82} w={8} /></> },
+      bottom: { body: 'M120 40 L200 160 Q160 178 120 160 Z', deco: () => <><Eye x={136} y={130} /><Smile x={134} y={142} w={8} /></> },
+      right: { body: 'M200 40 V160 H216 Q234 150 230 120 Q236 70 228 48 Q222 36 200 40 Z', deco: () => <><Eye x={214} y={96} /><Eye x={214} y={110} r={2.6} /></> },
     },
   },
   {
-    room: 2, answer: 'K', options: ABC('KXHNYVWAM'), note: '줄기 옆에 옆으로 나는 새를 붙이면 K.',
+    room: 2, answer: 'M', options: ABC('MNWHKAVXU'), note: '기둥 둘 사이에 지붕과 이빨 조각을 넣으면 M. 탈출 성공!',
+    cut: () => <><Cut d="M116 40 V160" /><Cut d="M116 40 L160 120" /><Cut d="M204 40 L160 120" /><Cut d="M204 40 V160" /><Joint x={160} y={120} /></>,
     pieces: {
-      trunk: { start: [-70, 0], draw: () => <Trunk x={130} top={56} bottom={146} /> },
-      bird: { start: [60, 6], draw: () => (
-        <g>
-          <Thick d="M184 60 L136 100 L184 146" />
-          <circle cx={146} cy={100} r={2.2} fill={PAPER} stroke="none" />
-          <path d="M134 100 l-8 -4 v8 Z" fill={INK} stroke="none" />
-        </g>
-      ) },
-    },
-  },
-  {
-    room: 2, answer: 'Q', options: ABC('QOGCDUPRB'), note: '달, 바나나, 지렁이를 모두 포개면 Q. 탈출 성공!',
-    pieces: {
-      moon: { start: [-70, -8], draw: () => <Moon /> },
-      banana: { start: [70, -8], draw: () => <Banana /> },
-      worm: { start: [-30, 44], draw: () => <g><Thick d="M176 124 L198 148" /><circle cx={196} cy={144} r={2.2} fill={PAPER} stroke="none" /><circle cx={194} cy={149} r={2.2} fill={PAPER} stroke="none" /></g> },
+      left: { body: 'M116 40 V160 H100 Q82 150 86 120 Q80 70 88 48 Q94 36 116 40 Z', deco: () => <><Eye x={102} y={96} /><Eye x={102} y={110} r={2.6} /></> },
+      roof: { body: 'M116 40 L160 120 L204 40 Q160 18 116 40 Z', deco: () => <><Eye x={150} y={52} /><Eye x={170} y={52} /><Smile x={160} y={64} /></> },
+      tooth: { body: 'M116 40 L160 120 L204 40 V160 Q160 178 116 160 Z', deco: () => <><Eye x={138} y={140} /><Eye x={182} y={140} /></> },
+      right: { body: 'M204 40 V160 H220 Q238 150 234 120 Q240 70 232 48 Q226 36 204 40 Z', deco: () => <><Eye x={218} y={96} /><Eye x={218} y={110} r={2.6} /></> },
     },
   },
 ];
 
-export const LEVELS: Level[] = RAW.map((l) => ({
-  ...l,
-  prompt: Object.keys(l.pieces).length > 2 ? 'Overlap the drawings.' : 'Overlap the two drawings.',
-}));
+export const LEVELS: Level[] = RAW.map((l) => ({ ...l, prompt: 'Fit the shapes together.' }));

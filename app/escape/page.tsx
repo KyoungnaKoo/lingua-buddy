@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
 import { INK, LEVELS, ROOMS, type Level } from './levels';
 
 const STORAGE_KEY = 'lingua-buddy:escape:v1';
@@ -38,13 +38,22 @@ function shuffle<T>(arr: T[]): T[] {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 type Offset = { x: number; y: number };
-type SceneState = { off: Record<string, Offset>; top: string[] };
+type SceneState = { off: Record<string, Offset>; top: string[]; laid: boolean };
 type HitBox = { x: number; y: number; w: number; h: number };
 
+// Where loose pieces wait before the player fits them together (scene centre of each piece).
+const SLOTS: Record<number, [number, number][]> = {
+  2: [[20, 60], [300, 60]],
+  3: [[0, 60], [320, 60], [160, 190]],
+  4: [[0, 40], [320, 40], [0, 185], [320, 185]],
+};
+
 function initScene(level: Level): SceneState {
+  const ids = Object.keys(level.pieces);
+  const slots = SLOTS[ids.length] ?? SLOTS[4];
   const off: Record<string, Offset> = {};
-  for (const [id, p] of Object.entries(level.pieces)) off[id] = { x: p.start[0], y: p.start[1] };
-  return { off, top: Object.keys(level.pieces) };
+  ids.forEach((id, i) => { off[id] = { x: slots[i][0] - 160, y: slots[i][1] - 100 }; });
+  return { off, top: ids, laid: false };
 }
 
 function isSolved(off: Record<string, Offset>) {
@@ -54,28 +63,39 @@ function isSolved(off: Record<string, Offset>) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Interactive scene: drag the drawings onto each other               */
+/*  Interactive scene: fit the silhouettes together                    */
 /* ------------------------------------------------------------------ */
 function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: boolean; onReveal: () => void; locked: boolean }) {
   const [s, setS] = useState<SceneState>(() => initScene(level));
   const [hit, setHit] = useState<Record<string, HitBox>>({});
+  const maskId = `cut-${LEVELS.indexOf(level)}`;
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ id: string; dx: number; dy: number } | null>(null);
 
-  // Measure each drawing once so the whole piece (strokes included) is grabbable.
-  useEffect(() => {
+  // Measure each silhouette once: makes the whole piece grabbable and parks it in its slot.
+  useLayoutEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
-    const next: Record<string, HitBox> = {};
-    svg.querySelectorAll<SVGGElement>('g[data-piece]').forEach((g) => {
-      const b = g.getBBox();
-      next[g.dataset.piece!] = { x: b.x - 12, y: b.y - 12, w: b.width + 24, h: b.height + 24 };
+    const boxes: Record<string, DOMRect> = {};
+    svg.querySelectorAll<SVGGElement>('g[data-piece]').forEach((g) => { boxes[g.dataset.piece!] = g.getBBox(); });
+    const nextHit: Record<string, HitBox> = {};
+    for (const [id, b] of Object.entries(boxes)) nextHit[id] = { x: b.x - 6, y: b.y - 6, w: b.width + 12, h: b.height + 12 };
+    setHit(nextHit);
+    setS((st) => {
+      if (st.laid) return st;
+      const ids = Object.keys(level.pieces);
+      const slots = SLOTS[ids.length] ?? SLOTS[4];
+      const off: Record<string, Offset> = {};
+      ids.forEach((id, i) => {
+        const b = boxes[id];
+        off[id] = b ? { x: slots[i][0] - (b.x + b.width / 2), y: slots[i][1] - (b.y + b.height / 2) } : st.off[id];
+      });
+      return { ...st, off, laid: true };
     });
-    setHit(next);
   }, [level]);
 
   useEffect(() => {
-    if (!revealed && isSolved(s.off)) onReveal();
+    if (s.laid && !revealed && isSolved(s.off)) onReveal();
   }, [s, revealed, onReveal]);
 
   const toSvg = (e: PointerEvent) => {
@@ -100,8 +120,8 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
     const d = drag.current;
     if (!d) return;
     const p = toSvg(e);
-    const nx = clamp(p.x - d.dx, -150, 150);
-    const ny = clamp(p.y - d.dy, -95, 95);
+    const nx = clamp(p.x - d.dx, -230, 230);
+    const ny = clamp(p.y - d.dy, -150, 150);
     setS((st) => ({ ...st, off: { ...st.off, [d.id]: { x: nx, y: ny } } }));
   };
 
@@ -121,7 +141,7 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
   return (
     <svg
       ref={svgRef}
-      viewBox="0 0 320 200"
+      viewBox="-80 -50 480 300"
       className="w-full h-full"
       fill="none"
       stroke={INK}
@@ -134,10 +154,19 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
       onPointerUp={onUp}
       onPointerCancel={onUp}
     >
+      <defs>
+        <mask id={maskId} maskUnits="userSpaceOnUse" x={-400} y={-400} width={1120} height={1000}>
+          <rect x={-400} y={-400} width={1120} height={1000} fill="white" />
+          {level.cut()}
+        </mask>
+      </defs>
       {s.top.map((id) => (
         <g key={id} transform={`translate(${s.off[id].x} ${s.off[id].y})`} style={{ cursor: 'grab' }} onPointerDown={onDown(id)}>
           {hit[id] && <rect x={hit[id].x} y={hit[id].y} width={hit[id].w} height={hit[id].h} fill="transparent" stroke="none" />}
-          <g data-piece={id}>{level.pieces[id].draw()}</g>
+          <g data-piece={id}>
+            <g mask={`url(#${maskId})`}><path d={level.pieces[id].body} fill={INK} stroke="none" /></g>
+            {level.pieces[id].deco?.()}
+          </g>
         </g>
       ))}
     </svg>
@@ -350,7 +379,7 @@ export default function EscapePage() {
                 ) : (
                   <>
                     <div className="text-2xl font-black text-[#c7382b]">❌ MYSTERY UNSOLVED</div>
-                    <p className="mt-1 text-sm text-[#7a5c44]">Three mistakes. Try overlapping the drawings differently!</p>
+                    <p className="mt-1 text-sm text-[#7a5c44]">Three mistakes. Try fitting the shapes together differently!</p>
                     <button onClick={resetLevelState} className="mt-3 w-full py-3 rounded-xl bg-[#c7382b] text-white font-extrabold text-lg active:scale-[0.98]">
                       TRY AGAIN
                     </button>
@@ -362,7 +391,7 @@ export default function EscapePage() {
         </section>
 
         <footer className="bg-[#f3e6d4] px-2 pt-3 pb-5 select-none">
-          <p className="text-center text-[#8a6b4f] text-sm font-semibold py-4">Drag the drawings onto each other. A letter will appear.</p>
+          <p className="text-center text-[#8a6b4f] text-sm font-semibold py-4">Fit the black shapes together. The gap between them is a letter.</p>
         </footer>
       </div>
     </main>
