@@ -1,12 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react';
-import { INK, LEVELS, ROOMS, type Level, type SceneState } from './levels';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
+import { INK, LEVELS, ROOMS, type Level } from './levels';
 
 const STORAGE_KEY = 'lingua-buddy:escape:v1';
 const MAX_MISTAKES = 3;
 const START_FEATHERS = 3;
+const SNAP = 18;
 
 type Saved = { level: number; feathers: number };
 
@@ -35,27 +36,47 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+
+type Offset = { x: number; y: number };
+type SceneState = { off: Record<string, Offset>; top: string[] };
+type HitBox = { x: number; y: number; w: number; h: number };
 
 function initScene(level: Level): SceneState {
-  const pos: SceneState['pos'] = {};
-  for (const [id, p] of Object.entries(level.pieces)) pos[id] = { x: p.x, y: p.y };
-  return { pos, taps: {}, placed: {} };
+  const off: Record<string, Offset> = {};
+  for (const [id, p] of Object.entries(level.pieces)) off[id] = { x: p.start[0], y: p.start[1] };
+  return { off, top: Object.keys(level.pieces) };
 }
 
-type DragRef = { id: string; dx: number; dy: number; sx: number; sy: number; ox: number; oy: number; moved: boolean };
+function isSolved(off: Record<string, Offset>) {
+  const ids = Object.keys(off);
+  const a = off[ids[0]];
+  return ids.every((id) => Math.abs(off[id].x - a.x) < 4 && Math.abs(off[id].y - a.y) < 4);
+}
 
 /* ------------------------------------------------------------------ */
-/*  Interactive scene: drag / slide / tap pieces inside an SVG         */
+/*  Interactive scene: drag the drawings onto each other               */
 /* ------------------------------------------------------------------ */
 function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: boolean; onReveal: () => void; locked: boolean }) {
   const [s, setS] = useState<SceneState>(() => initScene(level));
+  const [hit, setHit] = useState<Record<string, HitBox>>({});
   const svgRef = useRef<SVGSVGElement>(null);
-  const drag = useRef<DragRef | null>(null);
+  const drag = useRef<{ id: string; dx: number; dy: number } | null>(null);
+
+  // Measure each drawing once so the whole piece (strokes included) is grabbable.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const next: Record<string, HitBox> = {};
+    svg.querySelectorAll<SVGGElement>('g[data-piece]').forEach((g) => {
+      const b = g.getBBox();
+      next[g.dataset.piece!] = { x: b.x - 12, y: b.y - 12, w: b.width + 24, h: b.height + 24 };
+    });
+    setHit(next);
+  }, [level]);
 
   useEffect(() => {
-    if (!revealed && level.reveal(s)) onReveal();
-  }, [s, level, revealed, onReveal]);
+    if (!revealed && isSolved(s.off)) onReveal();
+  }, [s, revealed, onReveal]);
 
   const toSvg = (e: PointerEvent) => {
     const svg = svgRef.current!;
@@ -70,62 +91,31 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
     e.preventDefault();
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     const p = toSvg(e);
-    const pos = s.pos[id];
-    drag.current = { id, dx: p.x - pos.x, dy: p.y - pos.y, sx: p.x, sy: p.y, ox: pos.x, oy: pos.y, moved: false };
+    const o = s.off[id];
+    drag.current = { id, dx: p.x - o.x, dy: p.y - o.y };
+    setS((st) => ({ ...st, top: [...st.top.filter((t) => t !== id), id] }));
   };
 
   const onMove = (e: PointerEvent) => {
     const d = drag.current;
     if (!d) return;
-    const def = level.pieces[d.id];
-    if (def.kind === 'tap') return;
     const p = toSvg(e);
-    if (Math.hypot(p.x - d.sx, p.y - d.sy) > 3) d.moved = true;
-    const b = def.bounds ?? { minX: -40, maxX: 360, minY: -40, maxY: 240 };
-    const nx = def.axis === 'y' ? d.ox : clamp(p.x - d.dx, b.minX, b.maxX);
-    const ny = def.axis === 'x' ? d.oy : clamp(p.y - d.dy, b.minY, b.maxY);
-    setS((st) => ({ ...st, pos: { ...st.pos, [d.id]: { x: nx, y: ny } } }));
+    const nx = clamp(p.x - d.dx, -150, 150);
+    const ny = clamp(p.y - d.dy, -95, 95);
+    setS((st) => ({ ...st, off: { ...st.off, [d.id]: { x: nx, y: ny } } }));
   };
 
   const onUp = () => {
     const d = drag.current;
     drag.current = null;
     if (!d) return;
-    const def = level.pieces[d.id];
-    if (def.kind === 'tap') {
-      setS((st) => ({ ...st, taps: { ...st.taps, [d.id]: (st.taps[d.id] || 0) + 1 } }));
-      return;
-    }
-    const target = def.target;
-    if (!target) return;
     setS((st) => {
-      const pos = st.pos[d.id];
-      if (dist(pos, target) < (def.snap ?? 22)) {
-        return { ...st, pos: { ...st.pos, [d.id]: { ...target } }, placed: { ...st.placed, [d.id]: true } };
-      }
-      if (st.placed[d.id]) {
-        const placed = { ...st.placed };
-        delete placed[d.id];
-        return { ...st, placed };
+      const me = st.off[d.id];
+      for (const [id, o] of Object.entries(st.off)) {
+        if (id !== d.id && Math.hypot(o.x - me.x, o.y - me.y) < SNAP) return { ...st, off: { ...st.off, [d.id]: { ...o } } };
       }
       return st;
     });
-  };
-
-  const P = (id: string, children: ReactNode) => {
-    const def = level.pieces[id];
-    const pos = s.pos[id];
-    const rot = def.kind === 'tap' ? (s.taps[id] || 0) * (def.step ?? 0) : 0;
-    return (
-      <g
-        key={id}
-        transform={`translate(${pos.x} ${pos.y}) rotate(${rot})`}
-        style={{ cursor: def.kind === 'tap' ? 'pointer' : 'grab', transition: def.kind === 'tap' ? 'transform .25s' : 'none' }}
-        onPointerDown={onDown(id)}
-      >
-        {children}
-      </g>
-    );
   };
 
   return (
@@ -144,7 +134,12 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
       onPointerUp={onUp}
       onPointerCancel={onUp}
     >
-      {level.draw(s, P, revealed)}
+      {s.top.map((id) => (
+        <g key={id} transform={`translate(${s.off[id].x} ${s.off[id].y})`} style={{ cursor: 'grab' }} onPointerDown={onDown(id)}>
+          {hit[id] && <rect x={hit[id].x} y={hit[id].y} width={hit[id].w} height={hit[id].h} fill="transparent" stroke="none" />}
+          <g data-piece={id}>{level.pieces[id].draw()}</g>
+        </g>
+      ))}
     </svg>
   );
 }
@@ -355,7 +350,7 @@ export default function EscapePage() {
                 ) : (
                   <>
                     <div className="text-2xl font-black text-[#c7382b]">❌ MYSTERY UNSOLVED</div>
-                    <p className="mt-1 text-sm text-[#7a5c44]">Three mistakes. Move things around and look again!</p>
+                    <p className="mt-1 text-sm text-[#7a5c44]">Three mistakes. Try overlapping the drawings differently!</p>
                     <button onClick={resetLevelState} className="mt-3 w-full py-3 rounded-xl bg-[#c7382b] text-white font-extrabold text-lg active:scale-[0.98]">
                       TRY AGAIN
                     </button>
@@ -367,7 +362,7 @@ export default function EscapePage() {
         </section>
 
         <footer className="bg-[#f3e6d4] px-2 pt-3 pb-5 select-none">
-          <p className="text-center text-[#8a6b4f] text-sm font-semibold py-4">Drag, slide or tap things in the picture. Then tap the letter.</p>
+          <p className="text-center text-[#8a6b4f] text-sm font-semibold py-4">Drag the drawings onto each other. A letter will appear.</p>
         </footer>
       </div>
     </main>
