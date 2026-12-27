@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
 type Message = {
@@ -146,9 +147,17 @@ export default function Home() {
         <h1 className="text-3xl font-bold text-center text-blue-600 mb-2">
           🌍 Lingua Buddy
         </h1>
-        <p className="text-center text-gray-500 mb-6">
+        <p className="text-center text-gray-500 mb-3">
           Your friendly language tutor
         </p>
+        <div className="flex justify-center mb-6">
+          <Link
+            href="/riddle"
+            className="inline-flex items-center gap-2 rounded-full bg-[#f3e6d4] text-[#8a6b4f] px-4 py-1.5 text-sm font-bold shadow hover:bg-[#ecdcc5]"
+          >
+            🔍 Mystery Riddles — picture puzzle game
+          </Link>
+        </div>
 
         <div className="bg-white rounded-2xl shadow-md p-4 mb-4 h-[60vh] overflow-y-auto">
           {messages.length === 0 && (
