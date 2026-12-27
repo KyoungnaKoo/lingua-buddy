@@ -161,7 +161,7 @@ export default function Home() {
             href="/escape"
             className="inline-flex items-center gap-2 rounded-full bg-[#1c1b19] text-[#f6efe4] px-4 py-1.5 text-sm font-bold shadow hover:bg-[#333]"
           >
-            🗝️ Mystery Escape — hidden-letter puzzles
+            🗝️ Hidden Letters — drag, slide & tap to reveal
           </Link>
         </div>
 
