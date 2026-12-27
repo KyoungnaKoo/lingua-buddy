@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { WORD_LEVELS } from './words';
 
 /* ------------------------------------------------------------------ */
 /*  Gap Letters: negative space.                                       */
@@ -12,34 +13,35 @@ import type { ReactNode } from 'react';
 
 export type Piece = { body: string; deco?: () => ReactNode };
 
-export type Level = {
+export type LevelBase = {
   room: number;
   prompt: string;
   answer: string;
-  options: string[];
   note?: string;
   cut: () => ReactNode; // letter strokes, as mask content (black = cut away)
   pieces: Record<string, Piece>;
 };
+// grid: pick the letter that appeared. word: type the word that appeared.
+export type Level = (LevelBase & { kind: 'grid'; options: string[] }) | (LevelBase & { kind: 'word' });
 
-export const ROOMS = ['ROOM 1 · EASY', 'ROOM 2 · MEDIUM', 'ROOM 3 · HARD'];
+export const ROOMS = ['ROOM 1 · EASY', 'ROOM 2 · MEDIUM', 'ROOM 3 · HARD', 'ROOM 4 · WORDS'];
 export const INK = '#141414';
 export const PAPER = '#e9e5dc';
 const W = 16; // letter stroke width (the gap)
 const ABC = (s: string) => s.split('');
 
-const Eye = ({ x, y, r = 3.4 }: { x: number; y: number; r?: number }) => <circle cx={x} cy={y} r={r} fill={PAPER} stroke="none" />;
-const Smile = ({ x, y, w = 10 }: { x: number; y: number; w?: number }) => (
+export const Eye = ({ x, y, r = 3.4 }: { x: number; y: number; r?: number }) => <circle cx={x} cy={y} r={r} fill={PAPER} stroke="none" />;
+export const Smile = ({ x, y, w = 10 }: { x: number; y: number; w?: number }) => (
   <path d={`M${x - w / 2} ${y} q${w / 2} ${w * 0.5} ${w} 0`} stroke={PAPER} strokeWidth={2.2} fill="none" />
 );
 const Ear = ({ x, y, dir = 1, size = 14 }: { x: number; y: number; dir?: number; size?: number }) => (
   <path d={`M${x} ${y} l${dir * size * 0.6} ${-size} l${dir * size * 0.8} ${size * 0.85} Z`} fill={INK} stroke="none" />
 );
 const Tail = ({ d }: { d: string }) => <path d={d} stroke={INK} strokeWidth={6} fill="none" strokeLinecap="round" />;
-const Cut = ({ d }: { d: string }) => <path d={d} stroke="black" strokeWidth={W} fill="none" strokeLinecap="butt" strokeLinejoin="miter" />;
-const Joint = ({ x, y }: { x: number; y: number }) => <circle cx={x} cy={y} r={W / 2} fill="black" stroke="none" />;
+export const Cut = ({ d }: { d: string }) => <path d={d} stroke="black" strokeWidth={W} fill="none" strokeLinecap="butt" strokeLinejoin="miter" />;
+export const Joint = ({ x, y }: { x: number; y: number }) => <circle cx={x} cy={y} r={W / 2} fill="black" stroke="none" />;
 
-const RAW: Omit<Level, 'prompt'>[] = [
+const RAW: (Omit<LevelBase, 'prompt'> & { options: string[] })[] = [
   /* ---------------- ROOM 1 ---------------- */
   {
     room: 0, answer: 'T', options: ABC('TFILJYHKE'), note: '박쥐 아래에 고양이 두 마리를 나란히 붙이면 틈이 T.',
@@ -148,4 +150,7 @@ const RAW: Omit<Level, 'prompt'>[] = [
   },
 ];
 
-export const LEVELS: Level[] = RAW.map((l) => ({ ...l, prompt: 'Fit the shapes together.' }));
+export const LETTER_LEVELS: Level[] = RAW.map((l) => ({ ...l, kind: 'grid' as const, prompt: 'Fit the shapes together.' }));
+
+// Letter rooms first, then the word room.
+export const LEVELS: Level[] = [...LETTER_LEVELS, ...WORD_LEVELS];

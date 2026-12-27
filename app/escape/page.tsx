@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
 import { INK, LEVELS, ROOMS, type Level } from './levels';
 
 const STORAGE_KEY = 'lingua-buddy:escape:v1';
 const MAX_MISTAKES = 3;
 const START_FEATHERS = 3;
 const SNAP = 18;
+const KEY_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
 
 type Saved = { level: number; feathers: number };
 
@@ -48,9 +49,12 @@ const SLOTS: Record<number, [number, number][]> = {
   4: [[0, 40], [320, 40], [0, 185], [320, 185]],
 };
 
+const WORD_SLOTS: [number, number][] = [[100, -2], [220, 205]];
+const slotsFor = (level: Level) => (level.kind === 'word' ? WORD_SLOTS : (SLOTS[Object.keys(level.pieces).length] ?? SLOTS[4]));
+
 function initScene(level: Level): SceneState {
   const ids = Object.keys(level.pieces);
-  const slots = SLOTS[ids.length] ?? SLOTS[4];
+  const slots = slotsFor(level);
   const off: Record<string, Offset> = {};
   ids.forEach((id, i) => { off[id] = { x: slots[i][0] - 160, y: slots[i][1] - 100 }; });
   return { off, top: ids, laid: false };
@@ -84,7 +88,7 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
     setS((st) => {
       if (st.laid) return st;
       const ids = Object.keys(level.pieces);
-      const slots = SLOTS[ids.length] ?? SLOTS[4];
+      const slots = slotsFor(level);
       const off: Record<string, Offset> = {};
       ids.forEach((id, i) => {
         const b = boxes[id];
@@ -141,7 +145,7 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
   return (
     <svg
       ref={svgRef}
-      viewBox="-80 -50 480 300"
+      viewBox={level.kind === 'word' ? '-100 -80 520 400' : '-80 -50 480 300'}
       className="w-full h-full"
       fill="none"
       stroke={INK}
@@ -162,7 +166,11 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
       </defs>
       {s.top.map((id) => (
         <g key={id} transform={`translate(${s.off[id].x} ${s.off[id].y})`} style={{ cursor: 'grab' }} onPointerDown={onDown(id)}>
-          {hit[id] && <rect x={hit[id].x} y={hit[id].y} width={hit[id].w} height={hit[id].h} fill="transparent" stroke="none" />}
+          {level.kind === 'word' ? (
+            <path d={level.pieces[id].body} fill="transparent" stroke="none" />
+          ) : (
+            hit[id] && <rect x={hit[id].x} y={hit[id].y} width={hit[id].w} height={hit[id].h} fill="transparent" stroke="none" />
+          )}
           <g data-piece={id}>
             <g mask={`url(#${maskId})`}><path d={level.pieces[id].body} fill={INK} stroke="none" /></g>
             {level.pieces[id].deco?.()}
@@ -189,6 +197,10 @@ export default function EscapePage() {
   const [shake, setShake] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [crossed, setCrossed] = useState<Set<string>>(() => new Set());
+  // word mode
+  const [typed, setTyped] = useState('');
+  const [shown, setShown] = useState<Set<number>>(() => new Set()); // letters the wand revealed
+  const [removedKeys, setRemovedKeys] = useState<Set<string>>(() => new Set());
 
   const level = LEVELS[levelIndex];
   const finished = levelIndex >= LEVELS.length - 1 && status === 'solved';
@@ -204,6 +216,9 @@ export default function EscapePage() {
     setUsedHint(false);
     setRevealed(false);
     setCrossed(new Set());
+    setTyped('');
+    setShown(new Set());
+    setRemovedKeys(new Set());
     setAttempt((a) => a + 1);
   }, []);
 
@@ -213,21 +228,65 @@ export default function EscapePage() {
   }, []);
   const onReveal = useCallback(() => setRevealed(true), []);
 
+  const registerMistake = useCallback(() => {
+    bump();
+    setMistakes((m) => {
+      const next = m + 1;
+      if (next >= MAX_MISTAKES) setStatus('failed');
+      return next;
+    });
+  }, [bump]);
+  const solve = useCallback(() => {
+    setStatus('solved');
+    if (!usedHint) setFeathers((f) => f + 1);
+  }, [usedHint]);
+
+  /* ---------- grid mode ---------- */
   const pickOption = (opt: string) => {
-    if (status !== 'playing' || crossed.has(opt)) return;
-    if (opt === level.answer) {
-      setStatus('solved');
-      if (!usedHint) setFeathers((f) => f + 1);
-    } else {
+    if (status !== 'playing' || level.kind !== 'grid' || crossed.has(opt)) return;
+    if (opt === level.answer) solve();
+    else {
       setCrossed((c) => new Set(c).add(opt));
-      bump();
-      setMistakes((m) => {
-        const next = m + 1;
-        if (next >= MAX_MISTAKES) setStatus('failed');
-        return next;
-      });
+      registerMistake();
     }
   };
+
+  /* ---------- word mode ---------- */
+  const answerLetters = useMemo(() => (level.kind === 'word' ? level.answer.split('').map((ch, i) => ({ ch, i })) : []), [level]);
+  const freeSlots = useMemo(() => answerLetters.filter((x) => !shown.has(x.i)), [answerLetters, shown]);
+
+  const submitWord = useCallback(() => {
+    if (level.kind !== 'word' || status !== 'playing' || typed.length < freeSlots.length) return;
+    const guess = level.answer.split('');
+    freeSlots.forEach((slot, k) => { guess[slot.i] = typed[k]; });
+    if (guess.join('') === level.answer) solve();
+    else {
+      registerMistake();
+      setTyped('');
+    }
+  }, [level, status, typed, freeSlots, solve, registerMistake]);
+
+  const pressKey = useCallback(
+    (key: string) => {
+      if (status !== 'playing' || level.kind !== 'word') return;
+      if (key === 'BACK') setTyped((t) => t.slice(0, -1));
+      else if (key === 'ENTER') submitWord();
+      else if (!removedKeys.has(key)) setTyped((t) => (t.length >= freeSlots.length ? t : t + key));
+    },
+    [status, level.kind, removedKeys, freeSlots.length, submitWord],
+  );
+
+  useEffect(() => {
+    if (level.kind !== 'word') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Backspace') pressKey('BACK');
+      else if (e.key === 'Enter') pressKey('ENTER');
+      else if (/^[a-zA-Z]$/.test(e.key)) pressKey(e.key.toUpperCase());
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [level.kind, pressKey]);
 
   const spendFeather = (cost: number) => {
     if (feathers < cost) {
@@ -240,23 +299,41 @@ export default function EscapePage() {
   };
   const useHammer = () => {
     if (status !== 'playing') return;
-    const wrong = shuffle(level.options.filter((o) => o !== level.answer && !crossed.has(o)));
-    if (wrong.length === 0 || !spendFeather(1)) return;
-    setCrossed((c) => {
-      const n = new Set(c);
-      wrong.slice(0, 3).forEach((o) => n.add(o));
-      return n;
-    });
+    if (level.kind === 'grid') {
+      const wrong = shuffle(level.options.filter((o) => o !== level.answer && !crossed.has(o)));
+      if (wrong.length === 0 || !spendFeather(1)) return;
+      setCrossed((c) => {
+        const n = new Set(c);
+        wrong.slice(0, 3).forEach((o) => n.add(o));
+        return n;
+      });
+    } else {
+      const inAnswer = new Set(level.answer.split(''));
+      const wrong = shuffle(KEY_ROWS.join('').split('').filter((k) => !inAnswer.has(k) && !removedKeys.has(k)));
+      if (wrong.length === 0 || !spendFeather(1)) return;
+      setRemovedKeys((r) => {
+        const n = new Set(r);
+        wrong.slice(0, 5).forEach((k) => n.add(k));
+        return n;
+      });
+    }
   };
   const useWand = () => {
     if (status !== 'playing') return;
-    const wrong = shuffle(level.options.filter((o) => o !== level.answer && !crossed.has(o)));
-    if (wrong.length <= 1 || !spendFeather(2)) return;
-    setCrossed((c) => {
-      const n = new Set(c);
-      wrong.slice(0, wrong.length - 1).forEach((o) => n.add(o));
-      return n;
-    });
+    if (level.kind === 'grid') {
+      const wrong = shuffle(level.options.filter((o) => o !== level.answer && !crossed.has(o)));
+      if (wrong.length <= 1 || !spendFeather(2)) return;
+      setCrossed((c) => {
+        const n = new Set(c);
+        wrong.slice(0, wrong.length - 1).forEach((o) => n.add(o));
+        return n;
+      });
+    } else {
+      const next = answerLetters.find((x) => !shown.has(x.i));
+      if (!next || !spendFeather(2)) return;
+      setShown((r) => new Set(r).add(next.i));
+      setTyped('');
+    }
   };
 
   const nextLevel = () => {
@@ -269,10 +346,13 @@ export default function EscapePage() {
     resetLevelState();
   };
 
+  let typedCursor = 0;
+  const wordSlots = answerLetters.map(({ ch, i }) => (shown.has(i) ? { i, ch, revealed: true } : { i, ch: typed[typedCursor++] ?? '', revealed: false }));
+
   if (!mounted) return <main className="min-h-screen bg-[#1c1b19]" aria-busy="true" />;
 
   const bg = status === 'solved' ? 'bg-[#4bd34b]' : status === 'failed' ? 'bg-[#d8453a]' : 'bg-[#111]';
-  const headline = status === 'solved' ? 'Mystery solved' : status === 'failed' ? 'Mystery unsolved' : revealed ? 'Which letter appeared?' : level.prompt;
+  const headline = status === 'solved' ? 'Mystery solved' : status === 'failed' ? 'Mystery unsolved' : revealed ? (level.kind === 'word' ? 'What does it say?' : 'Which letter appeared?') : level.prompt;
 
   return (
     <main className="min-h-screen bg-[#1c1b19] flex items-start justify-center sm:py-6">
@@ -307,36 +387,51 @@ export default function EscapePage() {
 
         <section className={`relative flex-1 flex flex-col items-center px-5 pt-5 pb-4 transition-colors duration-500 ${bg}`}>
           <div className="w-full rounded-[22px] bg-[#111] p-3 shadow-[0_0_40px_rgba(0,0,0,0.6)]">
-            <div className={`w-full aspect-[8/5] rounded-md bg-[#e9e5dc] paper-grain overflow-hidden flex items-center justify-center p-3 select-none ${shake ? 'animate-shake' : ''}`}>
+            <div className={`w-full ${level.kind === 'word' ? 'aspect-[4/3]' : 'aspect-[8/5]'} rounded-md bg-[#e9e5dc] paper-grain overflow-hidden flex items-center justify-center p-3 select-none ${shake ? 'animate-shake' : ''}`}>
               <Scene key={`${levelIndex}-${attempt}`} level={level} revealed={revealed} onReveal={onReveal} locked={status !== 'playing'} />
             </div>
             <div className="text-white text-center mt-3 min-h-[128px] flex flex-col items-center justify-center">
               <span className="text-xl opacity-80">↓</span>
-              <div className="grid grid-cols-3 gap-x-9 gap-y-3 mt-2 ink-font">
-                {level.options.map((opt) => {
-                  const isCrossed = crossed.has(opt);
-                  const isAnswer = status === 'solved' && opt === level.answer;
-                  return (
-                    <button
-                      key={opt}
-                      onClick={() => pickOption(opt)}
-                      disabled={status !== 'playing' || isCrossed}
-                      className={`w-11 h-11 text-3xl leading-none rounded-full transition-all ${
-                        isAnswer ? 'border-2 border-dashed border-white scale-110' : isCrossed ? 'opacity-25 line-through' : 'hover:bg-white/10 active:scale-95'
+              {level.kind === 'grid' ? (
+                <div className="grid grid-cols-3 gap-x-9 gap-y-3 mt-2 ink-font">
+                  {level.options.map((opt) => {
+                    const isCrossed = crossed.has(opt);
+                    const isAnswer = status === 'solved' && opt === level.answer;
+                    return (
+                      <button
+                        key={opt}
+                        onClick={() => pickOption(opt)}
+                        disabled={status !== 'playing' || isCrossed}
+                        className={`w-11 h-11 text-3xl leading-none rounded-full transition-all ${
+                          isAnswer ? 'border-2 border-dashed border-white scale-110' : isCrossed ? 'opacity-25 line-through' : 'hover:bg-white/10 active:scale-95'
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="flex flex-wrap justify-center gap-x-1.5 gap-y-3 mt-3 px-2 ink-font">
+                  {wordSlots.map((w) => (
+                    <span
+                      key={w.i}
+                      className={`w-7 h-10 flex items-end justify-center text-3xl leading-none border-b-[3px] ${
+                        w.revealed ? 'border-[#ffd166] text-[#ffd166]' : 'border-white/70'
                       }`}
                     >
-                      {opt}
-                    </button>
-                  );
-                })}
-              </div>
+                      {w.ch}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
           <div className="w-full flex items-center justify-between mt-4">
             <div className="text-white/80 text-xs font-semibold leading-tight">
-              <div>🔨 remove 3 wrong · 1🪶</div>
-              <div>🪄 leave 2 options · 2🪶</div>
+              <div>🔨 {level.kind === 'grid' ? 'remove 3 wrong' : 'remove 5 letters'} · 1🪶</div>
+              <div>🪄 {level.kind === 'grid' ? 'leave 2 options' : 'reveal a letter'} · 2🪶</div>
             </div>
             <div className="flex gap-3">
               <button
@@ -379,7 +474,7 @@ export default function EscapePage() {
                 ) : (
                   <>
                     <div className="text-2xl font-black text-[#c7382b]">❌ MYSTERY UNSOLVED</div>
-                    <p className="mt-1 text-sm text-[#7a5c44]">Three mistakes. Try fitting the shapes together differently!</p>
+                    <p className="mt-1 text-sm text-[#7a5c44]">Three mistakes. Fit the shapes and read the gap again!</p>
                     <button onClick={resetLevelState} className="mt-3 w-full py-3 rounded-xl bg-[#c7382b] text-white font-extrabold text-lg active:scale-[0.98]">
                       TRY AGAIN
                     </button>
@@ -391,9 +486,37 @@ export default function EscapePage() {
         </section>
 
         <footer className="bg-[#f3e6d4] px-2 pt-3 pb-5 select-none">
-          <p className="text-center text-[#8a6b4f] text-sm font-semibold py-4">Fit the black shapes together. The gap between them is a letter.</p>
+          {level.kind === 'word' ? (
+            <div className="flex flex-col gap-2">
+              {KEY_ROWS.map((row, r) => (
+                <div key={row} className="flex justify-center gap-1.5">
+                  {r === 2 && <KeyCap label="⌫" wide onPress={() => pressKey('BACK')} />}
+                  {row.split('').map((k) => (
+                    <KeyCap key={k} label={k} removed={removedKeys.has(k)} onPress={() => pressKey(k)} />
+                  ))}
+                  {r === 2 && <KeyCap label="GO" wide accent={typed.length === freeSlots.length && freeSlots.length > 0} onPress={() => pressKey('ENTER')} />}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-center text-[#8a6b4f] text-sm font-semibold py-4">Fit the black shapes together. The gap between them is a letter.</p>
+          )}
         </footer>
       </div>
     </main>
+  );
+}
+
+function KeyCap({ label, onPress, wide, removed, accent }: { label: string; onPress: () => void; wide?: boolean; removed?: boolean; accent?: boolean }) {
+  return (
+    <button
+      onClick={onPress}
+      disabled={removed}
+      className={`${wide ? 'w-14' : 'w-8'} h-11 rounded-lg bg-white font-black text-lg shadow-[0_3px_0_#d9c3ab] active:translate-y-[2px] active:shadow-none transition-colors ${
+        removed ? 'opacity-20 cursor-not-allowed' : accent ? 'text-white bg-[#2e9b2e] shadow-[0_3px_0_#1f6e1f]' : 'text-[#9c4b2f]'
+      }`}
+    >
+      {label}
+    </button>
   );
 }
