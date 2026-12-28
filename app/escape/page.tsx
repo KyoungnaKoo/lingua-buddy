@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
 import { INK, LEVELS, ROOMS, type Level } from './levels';
 
-const STORAGE_KEY = 'lingua-buddy:escape:v2';
+const STORAGE_KEY = 'lingua-buddy:escape:v3';
 const MAX_MISTAKES = 3;
 const START_FEATHERS = 3;
 const KEY_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
@@ -51,15 +51,19 @@ const SLOTS: Record<number, [number, number][]> = {
 const WORD_SLOTS: [number, number][] = [[100, -2], [220, 205]];
 const slotsFor = (level: Level) => (level.kind === 'word' ? WORD_SLOTS : (SLOTS[Object.keys(level.pieces).length] ?? SLOTS[4]));
 
+const turnStep = (level: Level) => (level.kind === 'word' ? 2 : 1);
+
 function initScene(level: Level): SceneState {
   const ids = Object.keys(level.pieces);
   const slots = slotsFor(level);
   const off: Record<string, Offset> = {};
   const rot: Record<string, number> = {};
   const ctr: Record<string, Offset> = {};
+  // Wide word pieces turn in half turns (a quarter turn would not fit the stage); others in quarters.
+  const step = turnStep(level);
   ids.forEach((id, i) => {
     off[id] = { x: slots[i][0] - 160, y: slots[i][1] - 100 };
-    rot[id] = Math.floor(Math.random() * 4);
+    rot[id] = step * Math.floor(Math.random() * (4 / step));
     ctr[id] = { x: 160, y: 100 };
   });
   // Pieces start turned: at least one of them must be put the right way up.
@@ -138,15 +142,18 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
     setS((st) => ({ ...st, off: { ...st.off, [d.id]: { x: nx, y: ny } } }));
   };
 
-  // A tap (no movement) turns the piece a quarter turn.
+  // A tap (no movement) turns the piece a quarter turn; so does the ↻ button, for the piece touched last.
+  const turn = (id: string) => setS((st) => ({ ...st, rot: { ...st.rot, [id]: st.rot[id] + turnStep(level) } }));
   const onUp = () => {
     const d = drag.current;
     drag.current = null;
     if (!d || d.moved) return;
-    setS((st) => ({ ...st, rot: { ...st.rot, [d.id]: st.rot[d.id] + 1 } }));
+    turn(d.id);
   };
+  const topId = s.top[s.top.length - 1];
 
   return (
+    <>
     <svg
       ref={svgRef}
       viewBox={level.kind === 'word' ? '-100 -80 520 400' : '-80 -50 480 300'}
@@ -183,6 +190,17 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
         </g>
       ))}
     </svg>
+    {!locked && (
+      <button
+        type="button"
+        onClick={() => turn(topId)}
+        title="Turn the last piece you touched"
+        className="absolute bottom-2 right-2 w-11 h-11 rounded-full bg-[#141414] text-[#e9e5dc] text-2xl leading-none shadow active:scale-95"
+      >
+        ↻
+      </button>
+    )}
+    </>
   );
 }
 
@@ -402,7 +420,7 @@ export default function EscapePage() {
 
         <section className={`relative flex-1 flex flex-col items-center px-5 pt-5 pb-4 transition-colors duration-500 ${bg}`}>
           <div className="w-full rounded-[22px] bg-[#111] p-3 shadow-[0_0_40px_rgba(0,0,0,0.6)]">
-            <div className={`w-full ${level.kind === 'word' ? 'aspect-[4/3]' : 'aspect-[8/5]'} rounded-md bg-[#e9e5dc] paper-grain overflow-hidden flex items-center justify-center p-3 select-none ${shake ? 'animate-shake' : ''}`}>
+            <div className={`relative w-full ${level.kind === 'word' ? 'aspect-[4/3]' : 'aspect-[8/5]'} rounded-md bg-[#e9e5dc] paper-grain overflow-hidden flex items-center justify-center p-3 select-none ${shake ? 'animate-shake' : ''}`}>
               <Scene key={`${levelIndex}-${attempt}`} level={level} revealed={revealed} onReveal={onReveal} locked={status !== 'playing'} />
             </div>
             <div className="text-white text-center mt-3 min-h-[128px] flex flex-col items-center justify-center">
@@ -514,7 +532,7 @@ export default function EscapePage() {
               ))}
             </div>
           ) : (
-            <p className="text-center text-[#8a6b4f] text-sm font-semibold py-4">Drag to move, tap to turn. Lay one drawing over the other: the gap between them is the answer.</p>
+            <p className="text-center text-[#8a6b4f] text-sm font-semibold py-4">Drag to move. Tap a piece (or ↻) to turn it. Lay one drawing over the other: the gap between them is the answer.</p>
           )}
         </footer>
       </div>

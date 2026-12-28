@@ -124,6 +124,10 @@ export type Theme = {
   lowerDeco: (f: Frame) => ReactNode;
   // Ornament per region kind, drawn by the jaw that does NOT own the region (so it hides when closed).
   ornaments: Partial<Record<Kind, Orn>>;
+  // Parts of each half that reach into the other half's territory, so the two drawings overlap when
+  // closed (and look nothing like two halves of one board when apart). Must stay clear of the strokes.
+  upperReach: (f: Frame) => string;
+  lowerReach: (f: Frame) => string;
 };
 // Small ink line-art, at most ~14px, drawn by one jaw inside a gap the other jaw will cover.
 type Orn = (x: number, y: number) => ReactNode;
@@ -161,6 +165,8 @@ export const THEMES: Record<string, Theme> = {
   // Stalactites hang from the ceiling, stalagmites rise from the floor; close the cave.
   cave: {
     name: 'cave', prompt: 'Close the cave.',
+    upperReach: ({ x0, x1 }) => `M${x0 - 44} 40 H${x0 - 2} L${x0 - 20} 120 L${x0 - 28} 190 L${x0 - 36} 120 Z M${x1 + 2} 40 H${x1 + 44} L${x1 + 36} 130 L${x1 + 2} 196 L${x1 + 20} 130 Z`,
+    lowerReach: ({ x0, x1 }) => `M${x0 - 44} 160 L${x0 - 36} 60 L${x0 - 30} 8 L${x0 - 2} 60 L${x0 - 2} 160 Z M${x1 + 2} 160 L${x1 + 2} 70 L${x1 + 30} 14 L${x1 + 38} 70 L${x1 + 44} 160 Z`,
     ornaments: { down: ORN.bat, up: ORN.mushroom, ur: ORN.crystal, ll: ORN.snail, gap: ORN.sparkle },
     upperBar: ({ x0, x1, mid }) => `M${x0 - 14} 54 V34 L${x0 + 10} 14 L${x0 + 50} 24 L${mid - 30} 4 L${mid + 24} 18 L${x1 - 50} 2 L${x1 - 14} 20 L${x1 + 14} 30 V54 Z`,
     lowerBar: ({ x0, x1, mid }) => `M${x0 - 14} 146 H${x1 + 14} V178 L${x1 - 30} 190 L${mid + 10} 182 L${mid - 40} 194 L${x0 + 20} 186 L${x0 - 14} 176 Z`,
@@ -181,6 +187,8 @@ export const THEMES: Record<string, Theme> = {
   // A thundercloud over a meadow: the lightning hides between them.
   storm: {
     name: 'storm', prompt: 'Bring the storm down.',
+    upperReach: ({ x0, x1 }) => `M${x0 - 2} 40 H${x0 - 2} V150 Q${x0 - 27} 176 ${x0 - 2} 150 Z M${x1 + 2} 40 H${x1 + 40} V170 Q${x1 + 27} 196 ${x1 + 2} 170 Z`,
+    lowerReach: ({ x0, x1 }) => `M${x0 - 46} 150 L${x0 - 27} 10 L${x0 - 2} 150 Z M${x0 - 31} 150 H${x0 - 23} V176 H${x0 - 31} Z M${x1 + 2} 150 L${x1 + 27} 24 L${x1 + 46} 150 Z M${x1 + 23} 150 H${x1 + 31} V176 H${x1 + 23} Z`,
     ornaments: { down: ORN.bird, up: ORN.tulip, ur: ORN.sun, ll: ORN.flower, gap: ORN.droplet },
     upperBar: ({ x0, x1, mid, total }) => {
       const a = x0 + total * 0.22, b = x1 - total * 0.22;
@@ -204,6 +212,8 @@ export const THEMES: Record<string, Theme> = {
   // Icicles from a snowy roof meet the pines on the hill.
   winter: {
     name: 'winter', prompt: 'Let the icicles grow.',
+    upperReach: ({ x0, x1 }) => `M${x0 - 44} 40 H${x0 - 2} L${x0 - 20} 110 L${x0 - 28} 180 L${x0 - 36} 110 Z M${x1 + 2} 40 H${x1 + 44} L${x1 + 36} 100 L${x1 + 2} 170 L${x1 + 20} 100 Z`,
+    lowerReach: ({ x0, x1 }) => `M${x0 - 50} 156 L${x0 - 28} 70 L${x0 - 2} 156 Z M${x0 - 44} 110 L${x0 - 28} 30 L${x0 - 2} 110 Z M${x1 + 2} 156 L${x1 + 2} 60 L${x1 + 50} 156 Z M${x1 + 2} 104 L${x1 + 2} 20 L${x1 + 44} 104 Z`,
     ornaments: { down: ORN.snowflake, up: ORN.pine, ur: ORN.moon, ll: ORN.snowman, gap: ORN.star },
     upperBar: ({ x0, x1 }) => `M${x0 - 10} 54 V38 Q${x0 - 10} 26 ${x0 + 2} 26 H${x1 - 2} Q${x1 + 10} 26 ${x1 + 10} 38 V54 Z`,
     lowerBar: ({ x0, x1, mid }) => `M${x0 - 10} 146 H${x1 + 10} V170 Q${x1 + 10} 184 ${x1 - 4} 184 H${mid + 26} l-8 10 l-8 -10 H${x0 + 4} Q${x0 - 10} 184 ${x0 - 10} 170 Z`,
@@ -225,6 +235,8 @@ export const THEMES: Record<string, Theme> = {
   // A crown rising to meet a chandelier.
   crown: {
     name: 'crown', prompt: 'Crown the king.',
+    upperReach: ({ x0, x1 }) => `M${x0 - 36} 30 H${x0 - 2} V150 Q${x0 - 29} 164 ${x0 - 36} 150 Z M${x1 + 2} 30 H${x1 + 36} V150 Q${x1 + 29} 164 ${x1 + 2} 150 Z`,
+    lowerReach: ({ x0, x1 }) => `M${x0 - 2} 170 V60 L${x0 - 24} 20 L${x0 - 2} 60 V170 Z M${x1 + 2} 170 V60 L${x1 + 24} 20 L${x1 + 40} 60 V170 Z`,
     ornaments: { down: ORN.diamond, up: ORN.heart, ur: ORN.star, ll: ORN.clover, gap: ORN.sparkle },
     upperBar: ({ x0, x1, mid }) => `M${x0 - 4} 54 V40 Q${x0 - 4} 30 ${x0 + 8} 30 H${mid - 4} V0 H${mid + 4} V30 H${x1 - 8} Q${x1 + 4} 30 ${x1 + 4} 40 V54 Z`,
     lowerBar: ({ x0, x1 }) => `M${x0 - 4} 146 H${x1 + 4} V186 Q${x1 + 4} 192 ${x1 - 2} 192 H${x0 + 2} Q${x0 - 4} 192 ${x0 - 4} 186 Z`,
@@ -248,6 +260,8 @@ export const THEMES: Record<string, Theme> = {
   // The crocodile's snout and jaw.
   croc: {
     name: 'croc', prompt: 'Snap!',
+    upperReach: ({ x0 }) => `M${x0 - 36} 34 Q${x0 - 90} 60 ${x0 - 70} 110 Q${x0 - 60} 150 ${x0 - 86} 190 Q${x0 - 60} 170 ${x0 - 50} 130 Q${x0 - 44} 100 ${x0 - 36} 60 Z`,
+    lowerReach: ({ x1 }) => `M${x1 - 4} 54 H${x1 + 30} V146 H${x1 - 4} Z M${x1 + 24} 150 Q${x1 + 60} 120 ${x1 + 50} 70 Q${x1 + 46} 30 ${x1 + 70} 10 Q${x1 + 40} 20 ${x1 + 34} 60 Q${x1 + 30} 100 ${x1 + 24} 120 Z`,
     ornaments: { down: ORN.fish, up: ORN.bubbles, ur: ORN.birds, ll: ORN.bone, gap: ORN.droplet },
     upperBar: ({ x0, x1 }) => `M${x0 - 40} 54 V32 Q${x0 - 40} 14 ${x0 - 16} 14 H${x1 - 70} q10 -26 30 0 H${x1 + 4} Q${x1 + 28} 16 ${x1 + 28} 36 V54 Z`,
     lowerBar: ({ x0, x1 }) => `M${x0 - 40} 146 H${x1 + 28} V168 Q${x1 + 28} 186 ${x1 + 6} 186 H${x0 - 10} Q${x0 - 40} 186 ${x0 - 40} 160 Z`,
@@ -271,7 +285,7 @@ const MARGIN = 32; // board edge to first/last stroke
 const GAP = 30; // between letters
 const other = (j: Jaw): Jaw => (j === 'upper' ? 'lower' : 'upper');
 
-export function wordLevel(word: string, note: string, theme: Theme = THEMES.croc, room = 1): LevelBase & { kind: 'word' } {
+export function wordLevel(word: string, note: string, theme: Theme = THEMES.croc, room = 0): LevelBase & { kind: 'word' } {
   const letters = word.split('').map((ch) => {
     const g = GLYPHS[ch];
     if (!g) throw new Error(`Gap Words: no glyph for "${ch}"`);
@@ -300,7 +314,8 @@ export function wordLevel(word: string, note: string, theme: Theme = THEMES.croc
   regions.push({ jaw, d: poly([[edge, T], [x1, T], [x1, B], [edge, B]]), kind: 'gap', at: [(edge + x1) / 2 + 4, jaw === 'upper' ? 84 : 116] });
 
   const frame: Frame = { x0, x1, mid: (x0 + x1) / 2, total };
-  const body = (j: Jaw) => [j === 'upper' ? theme.upperBar(frame) : theme.lowerBar(frame), ...regions.filter((r) => r.jaw === j).map((r) => r.d)].join(' ');
+  const body = (j: Jaw) =>
+    [j === 'upper' ? theme.upperBar(frame) : theme.lowerBar(frame), j === 'upper' ? theme.upperReach(frame) : theme.lowerReach(frame), ...regions.filter((r) => r.jaw === j).map((r) => r.d)].join(' ');
   // Ornaments: jaw j draws inside the regions of the other jaw, which cover them once closed.
   const ornaments = (j: Jaw) =>
     regions
@@ -327,9 +342,16 @@ export function wordLevel(word: string, note: string, theme: Theme = THEMES.croc
 }
 
 export const WORD_LEVELS = [
-  wordLevel('WIN', '먹구름을 언덕 위로 내리면 번개 대신 글자가 쳐요. 구름의 고드름과 언덕의 봉우리는 글자 사이 빈 공간.', THEMES.storm),
-  wordLevel('MIX', '종유석과 석순이 맞물리면 동굴 입구가 닫히고, 남은 틈이 MIX. 어둠 속 눈 두 개가 보고 있어요.', THEMES.cave),
-  wordLevel('VIM', '지붕에서 자란 고드름이 언덕의 소나무를 만나면 VIM. 눈사람은 구경만.', THEMES.winter),
-  wordLevel('NIM', '왕관을 샹들리에까지 올리면 보석 사이로 NIM. 님(NIM)은 돌 가져가기 게임 이름이기도 해요.', THEMES.crown),
-  wordLevel('MIXIN', '악어가 입을 다물면 이빨 사이로 MIXIN. 다섯 글자도 턱 두 개면 충분해요. 탈출 성공!', THEMES.croc),
+  // Room 1: letter groups, not words. The pieces overlap at the sides, so they look nothing like two halves.
+  wordLevel('NU', '종유석 둘 사이로 N, 그 옆 U. 두 글자뿐이지만 동굴은 돌려 봐야 닫혀요.', THEMES.cave, 0),
+  wordLevel('NUX', '고드름 셋, 눈 덮인 봉우리 셋. 단어가 아니라 N·U·X 세 글자.', THEMES.winter, 0),
+  wordLevel('MNU', '왕관과 샹들리에 사이에 M·N·U. 단어가 아니어도 돼요.', THEMES.crown, 0),
+  wordLevel('WXW', '먹구름과 언덕 사이. 가운데 X가 양쪽 W를 붙잡고 있어요.', THEMES.storm, 0),
+  wordLevel('UWU', '악어가 웃을 때 생기는 틈. 입을 닫아야만 보여요.', THEMES.croc, 0),
+  // Room 2: real words.
+  wordLevel('WIN', '먹구름을 언덕 위로 내리면 번개 대신 글자가 쳐요. 구름의 고드름과 언덕의 봉우리는 글자 사이 빈 공간.', THEMES.storm, 1),
+  wordLevel('MIX', '종유석과 석순이 맞물리면 동굴 입구가 닫히고, 남은 틈이 MIX. 어둠 속 눈 두 개가 보고 있어요.', THEMES.cave, 1),
+  wordLevel('VIM', '고드름과 눈 덮인 봉우리. 창밖의 겨울이 닫히면 VIM.', THEMES.winter, 1),
+  wordLevel('NIM', '왕관을 샹들리에 아래 들어 올리면 보석 사이로 NIM.', THEMES.crown, 1),
+  wordLevel('MIXIN', '악어가 입을 다물면 이빨 사이로 다섯 글자. 가장 긴 단어.', THEMES.croc, 1),
 ];
