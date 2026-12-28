@@ -271,7 +271,7 @@ const MARGIN = 32; // board edge to first/last stroke
 const GAP = 30; // between letters
 const other = (j: Jaw): Jaw => (j === 'upper' ? 'lower' : 'upper');
 
-export function wordLevel(word: string, note: string, theme: Theme = THEMES.croc, room = 3): LevelBase & { kind: 'word' } {
+export function wordLevel(word: string, note: string, theme: Theme = THEMES.croc, room = 1): LevelBase & { kind: 'word' } {
   const letters = word.split('').map((ch) => {
     const g = GLYPHS[ch];
     if (!g) throw new Error(`Gap Words: no glyph for "${ch}"`);

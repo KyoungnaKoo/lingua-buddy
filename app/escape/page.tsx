@@ -4,10 +4,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
 import { INK, LEVELS, ROOMS, type Level } from './levels';
 
-const STORAGE_KEY = 'lingua-buddy:escape:v1';
+const STORAGE_KEY = 'lingua-buddy:escape:v2';
 const MAX_MISTAKES = 3;
 const START_FEATHERS = 3;
-const SNAP = 18;
 const KEY_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
 
 type Saved = { level: number; feathers: number };
@@ -39,8 +38,8 @@ function shuffle<T>(arr: T[]): T[] {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 type Offset = { x: number; y: number };
-type SceneState = { off: Record<string, Offset>; top: string[]; laid: boolean };
-type HitBox = { x: number; y: number; w: number; h: number };
+// off: where the piece is; rot: its rotation in quarter turns (tap to turn); ctr: the point it turns around.
+type SceneState = { off: Record<string, Offset>; rot: Record<string, number>; ctr: Record<string, Offset>; top: string[]; laid: boolean };
 
 // Where loose pieces wait before the player fits them together (scene centre of each piece).
 const SLOTS: Record<number, [number, number][]> = {
@@ -56,14 +55,23 @@ function initScene(level: Level): SceneState {
   const ids = Object.keys(level.pieces);
   const slots = slotsFor(level);
   const off: Record<string, Offset> = {};
-  ids.forEach((id, i) => { off[id] = { x: slots[i][0] - 160, y: slots[i][1] - 100 }; });
-  return { off, top: ids, laid: false };
+  const rot: Record<string, number> = {};
+  const ctr: Record<string, Offset> = {};
+  ids.forEach((id, i) => {
+    off[id] = { x: slots[i][0] - 160, y: slots[i][1] - 100 };
+    rot[id] = Math.floor(Math.random() * 4);
+    ctr[id] = { x: 160, y: 100 };
+  });
+  // Pieces start turned: at least one of them must be put the right way up.
+  if (ids.every((id) => rot[id] === 0)) rot[ids[ids.length - 1]] = 2;
+  return { off, rot, ctr, top: ids, laid: false };
 }
 
-function isSolved(off: Record<string, Offset>) {
-  const ids = Object.keys(off);
-  const a = off[ids[0]];
-  return ids.every((id) => Math.abs(off[id].x - a.x) < 4 && Math.abs(off[id].y - a.y) < 4);
+function isSolved(s: SceneState) {
+  const ids = Object.keys(s.off);
+  const a = s.off[ids[0]];
+  // No snapping: the player has to find the spot. The stroke is 16 wide, so 5px of slack still reads.
+  return ids.every((id) => s.rot[id] % 4 === 0 && Math.abs(s.off[id].x - a.x) <= 5 && Math.abs(s.off[id].y - a.y) <= 5);
 }
 
 /* ------------------------------------------------------------------ */
@@ -71,35 +79,34 @@ function isSolved(off: Record<string, Offset>) {
 /* ------------------------------------------------------------------ */
 function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: boolean; onReveal: () => void; locked: boolean }) {
   const [s, setS] = useState<SceneState>(() => initScene(level));
-  const [hit, setHit] = useState<Record<string, HitBox>>({});
   const maskId = `cut-${LEVELS.indexOf(level)}`;
   const svgRef = useRef<SVGSVGElement>(null);
-  const drag = useRef<{ id: string; dx: number; dy: number } | null>(null);
+  const drag = useRef<{ id: string; dx: number; dy: number; sx: number; sy: number; moved: boolean } | null>(null);
 
-  // Measure each silhouette once: makes the whole piece grabbable and parks it in its slot.
+  // Measure each silhouette once: parks it in its slot and finds the point it turns around.
   useLayoutEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
     const boxes: Record<string, DOMRect> = {};
     svg.querySelectorAll<SVGGElement>('g[data-piece]').forEach((g) => { boxes[g.dataset.piece!] = g.getBBox(); });
-    const nextHit: Record<string, HitBox> = {};
-    for (const [id, b] of Object.entries(boxes)) nextHit[id] = { x: b.x - 6, y: b.y - 6, w: b.width + 12, h: b.height + 12 };
-    setHit(nextHit);
     setS((st) => {
       if (st.laid) return st;
       const ids = Object.keys(level.pieces);
       const slots = slotsFor(level);
       const off: Record<string, Offset> = {};
+      const ctr: Record<string, Offset> = {};
       ids.forEach((id, i) => {
         const b = boxes[id];
-        off[id] = b ? { x: slots[i][0] - (b.x + b.width / 2), y: slots[i][1] - (b.y + b.height / 2) } : st.off[id];
+        const c = b ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : st.ctr[id];
+        ctr[id] = c;
+        off[id] = { x: slots[i][0] - c.x, y: slots[i][1] - c.y };
       });
-      return { ...st, off, laid: true };
+      return { ...st, off, ctr, laid: true };
     });
   }, [level]);
 
   useEffect(() => {
-    if (s.laid && !revealed && isSolved(s.off)) onReveal();
+    if (s.laid && !revealed && isSolved(s)) onReveal();
   }, [s, revealed, onReveal]);
 
   const toSvg = (e: PointerEvent) => {
@@ -116,7 +123,7 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     const p = toSvg(e);
     const o = s.off[id];
-    drag.current = { id, dx: p.x - o.x, dy: p.y - o.y };
+    drag.current = { id, dx: p.x - o.x, dy: p.y - o.y, sx: p.x, sy: p.y, moved: false };
     setS((st) => ({ ...st, top: [...st.top.filter((t) => t !== id), id] }));
   };
 
@@ -124,22 +131,19 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
     const d = drag.current;
     if (!d) return;
     const p = toSvg(e);
+    if (!d.moved && Math.hypot(p.x - d.sx, p.y - d.sy) < 4) return; // still a tap
+    d.moved = true;
     const nx = clamp(p.x - d.dx, -230, 230);
     const ny = clamp(p.y - d.dy, -150, 150);
     setS((st) => ({ ...st, off: { ...st.off, [d.id]: { x: nx, y: ny } } }));
   };
 
+  // A tap (no movement) turns the piece a quarter turn.
   const onUp = () => {
     const d = drag.current;
     drag.current = null;
-    if (!d) return;
-    setS((st) => {
-      const me = st.off[d.id];
-      for (const [id, o] of Object.entries(st.off)) {
-        if (id !== d.id && Math.hypot(o.x - me.x, o.y - me.y) < SNAP) return { ...st, off: { ...st.off, [d.id]: { ...o } } };
-      }
-      return st;
-    });
+    if (!d || d.moved) return;
+    setS((st) => ({ ...st, rot: { ...st.rot, [d.id]: st.rot[d.id] + 1 } }));
   };
 
   return (
@@ -165,12 +169,13 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
         </mask>
       </defs>
       {s.top.map((id) => (
-        <g key={id} transform={`translate(${s.off[id].x} ${s.off[id].y})`} style={{ cursor: 'grab' }} onPointerDown={onDown(id)}>
-          {level.kind === 'word' ? (
-            <path d={level.pieces[id].body} fill="transparent" stroke="none" />
-          ) : (
-            hit[id] && <rect x={hit[id].x} y={hit[id].y} width={hit[id].w} height={hit[id].h} fill="transparent" stroke="none" />
-          )}
+        <g
+          key={id}
+          transform={`translate(${s.off[id].x} ${s.off[id].y}) rotate(${s.rot[id] * 90} ${s.ctr[id].x} ${s.ctr[id].y})`}
+          style={{ cursor: 'grab' }}
+          onPointerDown={onDown(id)}
+        >
+          <path d={level.pieces[id].body} fill="transparent" stroke="none" />
           <g data-piece={id}>
             <g mask={`url(#${maskId})`}><path d={level.pieces[id].body} fill={INK} stroke="none" /></g>
             {level.pieces[id].deco?.()}
@@ -509,7 +514,7 @@ export default function EscapePage() {
               ))}
             </div>
           ) : (
-            <p className="text-center text-[#8a6b4f] text-sm font-semibold py-4">Fit the black shapes together. The gap between them is a letter.</p>
+            <p className="text-center text-[#8a6b4f] text-sm font-semibold py-4">Drag to move, tap to turn. Lay one drawing over the other: the gap between them is the answer.</p>
           )}
         </footer>
       </div>
