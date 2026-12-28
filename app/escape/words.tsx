@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Cut, Joint, Eye, Smile, INK, type LevelBase } from './levels';
+import { Cut, Joint, INK, PAPER, type LevelBase } from './levels';
 
 /* ------------------------------------------------------------------ */
 /*  Gap Words: a whole word hides between two jaws.                    */
@@ -16,7 +16,10 @@ import { Cut, Joint, Eye, Smile, INK, type LevelBase } from './levels';
 /* ------------------------------------------------------------------ */
 
 type Jaw = 'upper' | 'lower';
-type Region = { jaw: Jaw; d: string };
+// kind/at: what the region looks like and a point inside it that is well clear of every stroke,
+// where the OTHER jaw may draw a small ornament (see Theme.ornaments).
+type Kind = 'down' | 'up' | 'ur' | 'll' | 'gap';
+type Region = { jaw: Jaw; d: string; kind?: Kind; at?: Pt };
 type Pt = [number, number];
 type Glyph = {
   w: number;
@@ -49,7 +52,7 @@ const GLYPHS: Record<string, Glyph> = {
     strokes: (x) => [`M${x} ${T} L${x + 30} ${B}`, `M${x + 60} ${T} L${x + 30} ${B}`],
     joints: (x) => [[x + 30, B]],
     regions: (x) => [
-      { jaw: 'upper', d: poly([[x, T], [x + 60, T], [x + 30, B]]) },
+      { jaw: 'upper', d: poly([[x, T], [x + 60, T], [x + 30, B]]), kind: 'down', at: [x + 30, 68] },
       { jaw: 'lower', d: poly([[x, T], [x + 30, B], [x, B]]) },
       { jaw: 'lower', d: poly([[x + 60, T], [x + 60, B], [x + 30, B]]) },
     ],
@@ -59,9 +62,9 @@ const GLYPHS: Record<string, Glyph> = {
     strokes: (x) => [`M${x} ${T} L${x + 20} ${B}`, `M${x + 20} ${B} L${x + 40} ${T}`, `M${x + 40} ${T} L${x + 60} ${B}`, `M${x + 60} ${B} L${x + 80} ${T}`],
     joints: (x) => [[x + 20, B], [x + 40, T], [x + 60, B]],
     regions: (x) => [
-      { jaw: 'upper', d: poly([[x, T], [x + 40, T], [x + 20, B]]) },
-      { jaw: 'lower', d: poly([[x + 20, B], [x + 40, T], [x + 60, B]]) },
-      { jaw: 'upper', d: poly([[x + 40, T], [x + 80, T], [x + 60, B]]) },
+      { jaw: 'upper', d: poly([[x, T], [x + 40, T], [x + 20, B]]), kind: 'down', at: [x + 20, 64] },
+      { jaw: 'lower', d: poly([[x + 20, B], [x + 40, T], [x + 60, B]]), kind: 'up', at: [x + 40, 136] },
+      { jaw: 'upper', d: poly([[x + 40, T], [x + 80, T], [x + 60, B]]), kind: 'down', at: [x + 60, 64] },
       { jaw: 'lower', d: poly([[x, T], [x + 20, B], [x, B]]) },
       { jaw: 'lower', d: poly([[x + 80, T], [x + 80, B], [x + 60, B]]) },
     ],
@@ -71,8 +74,8 @@ const GLYPHS: Record<string, Glyph> = {
     strokes: (x) => [`M${x} ${T} V${B}`, `M${x} ${T} L${x + 70} ${B}`, `M${x + 70} ${T} V${B}`],
     joints: (x) => [[x, T], [x + 70, B]],
     regions: (x) => [
-      { jaw: 'lower', d: poly([[x, T], [x + 70, B], [x, B]]) },
-      { jaw: 'upper', d: poly([[x, T], [x + 70, T], [x + 70, B]]) },
+      { jaw: 'lower', d: poly([[x, T], [x + 70, B], [x, B]]), kind: 'll', at: [x + 26, 128] },
+      { jaw: 'upper', d: poly([[x, T], [x + 70, T], [x + 70, B]]), kind: 'ur', at: [x + 51, 74] },
     ],
   },
   M: {
@@ -80,9 +83,9 @@ const GLYPHS: Record<string, Glyph> = {
     strokes: (x) => [`M${x} ${T} V${B}`, `M${x} ${T} L${x + 40} ${B}`, `M${x + 40} ${B} L${x + 80} ${T}`, `M${x + 80} ${T} V${B}`],
     joints: (x) => [[x, T], [x + 40, B], [x + 80, T]],
     regions: (x) => [
-      { jaw: 'lower', d: poly([[x, T], [x + 40, B], [x, B]]) },
-      { jaw: 'upper', d: poly([[x, T], [x + 80, T], [x + 40, B]]) },
-      { jaw: 'lower', d: poly([[x + 80, T], [x + 80, B], [x + 40, B]]) },
+      { jaw: 'lower', d: poly([[x, T], [x + 40, B], [x, B]]), kind: 'll', at: [x + 17, 138] },
+      { jaw: 'upper', d: poly([[x, T], [x + 80, T], [x + 40, B]]), kind: 'down', at: [x + 40, 70] },
+      { jaw: 'lower', d: poly([[x + 80, T], [x + 80, B], [x + 40, B]]), kind: 'll', at: [x + 63, 138] },
     ],
   },
   X: {
@@ -90,8 +93,8 @@ const GLYPHS: Record<string, Glyph> = {
     strokes: (x) => [`M${x} ${T} L${x + 60} ${B}`, `M${x + 60} ${T} L${x} ${B}`],
     joints: (x) => [[x + 30, 100]],
     regions: (x) => [
-      { jaw: 'upper', d: poly([[x, T], [x + 60, T], [x + 30, 100]]) },
-      { jaw: 'lower', d: poly([[x + 30, 100], [x + 60, B], [x, B]]) },
+      { jaw: 'upper', d: poly([[x, T], [x + 60, T], [x + 30, 100]]), kind: 'down', at: [x + 30, 64] },
+      { jaw: 'lower', d: poly([[x + 30, 100], [x + 60, B], [x, B]]), kind: 'up', at: [x + 30, 136] },
       { jaw: 'lower', d: poly([[x, T], [x + 30, 100], [x, B]]) },
       { jaw: 'lower', d: poly([[x + 60, T], [x + 60, B], [x + 30, 100]]) },
     ],
@@ -100,18 +103,175 @@ const GLYPHS: Record<string, Glyph> = {
     w: 60, left: 'lower', right: 'lower',
     strokes: (x) => [`M${x} ${T} V110 Q${x} 142 ${x + 30} 142 Q${x + 60} 142 ${x + 60} 110 V${T}`],
     regions: (x) => [
-      { jaw: 'upper', d: `M${x} ${T} H${x + 60} V110 Q${x + 60} 142 ${x + 30} 142 Q${x} 142 ${x} 110 Z` },
+      { jaw: 'upper', d: `M${x} ${T} H${x + 60} V110 Q${x + 60} 142 ${x + 30} 142 Q${x} 142 ${x} 110 Z`, kind: 'down', at: [x + 30, 90] },
       { jaw: 'lower', d: `M${x} 110 Q${x} 142 ${x + 30} 142 V${B} H${x} Z` },
       { jaw: 'lower', d: `M${x + 30} 142 Q${x + 60} 142 ${x + 60} 110 V${B} H${x + 30} Z` },
     ],
   },
 };
 
-const MARGIN = 26; // board edge to first/last stroke
-const GAP = 26; // between letters
+/* ---------------- Themes: what the two jaws look like ---------------- */
+// A theme only draws the parts that are free: the outer outline of each jaw's bar (anything above
+// y=54 for the upper bar, below y=146 for the lower bar) and paper-coloured ornaments. The teeth
+// between the strokes are fixed by the letters.
+type Frame = { x0: number; x1: number; mid: number; total: number };
+export type Theme = {
+  name: string;
+  prompt: string;
+  upperBar: (f: Frame) => string;
+  lowerBar: (f: Frame) => string;
+  upperDeco: (f: Frame) => ReactNode;
+  lowerDeco: (f: Frame) => ReactNode;
+  // Ornament per region kind, drawn by the jaw that does NOT own the region (so it hides when closed).
+  ornaments: Partial<Record<Kind, Orn>>;
+};
+// Small ink line-art, at most ~14px, drawn by one jaw inside a gap the other jaw will cover.
+type Orn = (x: number, y: number) => ReactNode;
+const ink = (d: string, w = 2) => <path d={d} stroke={INK} strokeWidth={w} fill="none" strokeLinecap="round" strokeLinejoin="round" />;
+const ORN: Record<string, Orn> = {
+  bird: (x, y) => ink(`M${x - 7} ${y} q3.5 -5 7 0 q3.5 -5 7 0`),
+  birds: (x, y) => ink(`M${x - 6} ${y - 4} q3 -4 6 0 q3 -4 6 0 M${x - 3} ${y + 5} q2.5 -3.5 5 0 q2.5 -3.5 5 0`, 1.6),
+  flower: (x, y) => <>{ink(`M${x} ${y + 8} v-6`, 1.6)}<circle cx={x} cy={y - 2} r={3.2} fill="none" stroke={INK} strokeWidth={1.6} /><circle cx={x} cy={y - 2} r={1} fill={INK} /></>,
+  tulip: (x, y) => ink(`M${x} ${y + 8} v-6 M${x - 4} ${y + 2} v-6 q4 3 8 0 v6 Z`, 1.6),
+  sun: (x, y) => <><circle cx={x} cy={y} r={4} fill="none" stroke={INK} strokeWidth={1.8} />{ink(`M${x} ${y - 8} v2 M${x} ${y + 6} v2 M${x - 8} ${y} h2 M${x + 6} ${y} h2 M${x - 5.5} ${y - 5.5} l1.4 1.4 M${x + 4} ${y + 4} l1.4 1.4 M${x + 5.5} ${y - 5.5} l-1.4 1.4 M${x - 4} ${y + 4} l-1.4 1.4`, 1.6)}</>,
+  moon: (x, y) => ink(`M${x + 2} ${y - 6} a6 6 0 1 0 0 12 a4.5 4.5 0 1 1 0 -12 Z`, 1.6),
+  star: (x, y) => ink(`M${x} ${y - 5} l1.5 3.5 l3.8 .4 l-2.9 2.6 l.9 3.8 l-3.3 -2 l-3.3 2 l.9 -3.8 l-2.9 -2.6 l3.8 -.4 Z`, 1.4),
+  sparkle: (x, y) => ink(`M${x} ${y - 5} v10 M${x - 5} ${y} h10`, 1.6),
+  bat: (x, y) => ink(`M${x - 8} ${y} q4 -6 7 -1 q1 -3 2 0 q3 -5 7 1 q-4 1 -5 4 q-2 -2 -4 0 q-1 -3 -7 -4 Z`, 1.4),
+  mushroom: (x, y) => ink(`M${x - 6} ${y + 1} q6 -9 12 0 Z M${x - 2} ${y + 1} v6 h4 v-6`, 1.6),
+  snail: (x, y) => <><circle cx={x + 2} cy={y + 1} r={4} fill="none" stroke={INK} strokeWidth={1.6} />{ink(`M${x - 2} ${y + 5} h-6 q-2 -6 2 -8 M${x - 6} ${y - 3} l-1 -3 M${x - 5} ${y - 3} l1 -3`, 1.6)}</>,
+  crystal: (x, y) => ink(`M${x} ${y - 7} l5 6 l-5 8 l-5 -8 Z M${x - 5} ${y - 1} h10`, 1.4),
+  pine: (x, y) => ink(`M${x} ${y + 8} v-4 M${x - 6} ${y + 4} l6 -12 l6 12 Z M${x - 4} ${y - 1} l4 -8 l4 8`, 1.6),
+  snowflake: (x, y) => ink(`M${x} ${y - 6} v12 M${x - 5.2} ${y - 3} l10.4 6 M${x - 5.2} ${y + 3} l10.4 -6`, 1.4),
+  snowman: (x, y) => <><circle cx={x} cy={y + 3} r={4.2} fill="none" stroke={INK} strokeWidth={1.6} /><circle cx={x} cy={y - 4} r={3} fill="none" stroke={INK} strokeWidth={1.6} /><circle cx={x - 1} cy={y - 4.5} r={0.6} fill={INK} /><circle cx={x + 1} cy={y - 4.5} r={0.6} fill={INK} /></>,
+  diamond: (x, y) => ink(`M${x} ${y - 6} l5 4 l-5 8 l-5 -8 Z M${x - 5} ${y - 2} h10 M${x - 2.5} ${y - 6} l-2.5 4 l5 8`, 1.4),
+  heart: (x, y) => ink(`M${x} ${y + 6} q-8 -6 -5 -10 q3 -3 5 1 q2 -4 5 -1 q3 4 -5 10 Z`, 1.6),
+  fish: (x, y) => <>{ink(`M${x - 7} ${y} q6 -6 12 0 q-6 6 -12 0 Z M${x + 4} ${y} l4 -4 v8 Z`, 1.6)}<circle cx={x - 4} cy={y - 1} r={0.8} fill={INK} /></>,
+  bubbles: (x, y) => <><circle cx={x - 3} cy={y + 3} r={2.4} fill="none" stroke={INK} strokeWidth={1.4} /><circle cx={x + 3} cy={y - 2} r={1.6} fill="none" stroke={INK} strokeWidth={1.4} /><circle cx={x - 1} cy={y - 6} r={1} fill="none" stroke={INK} strokeWidth={1.2} /></>,
+  bone: (x, y) => ink(`M${x - 6} ${y} h12 M${x - 6} ${y} m-1 -2 a2 2 0 1 0 0 4 M${x - 6} ${y} m1 -2 a2 2 0 1 1 0 4 M${x + 6} ${y} m-1 -2 a2 2 0 1 0 0 4 M${x + 6} ${y} m1 -2 a2 2 0 1 1 0 4`, 1.4),
+  droplet: (x, y) => ink(`M${x} ${y - 6} q5 7 0 11 q-5 -4 0 -11 Z`, 1.5),
+  clover: (x, y) => ink(`M${x} ${y + 7} v-5 M${x} ${y + 2} q-6 -1 -4 -6 q4 -2 4 2 q0 -4 4 -2 q2 5 -4 6 Z`, 1.5),
+};
+
+const Dot = ({ x, y, r = 2.4 }: { x: number; y: number; r?: number }) => <circle cx={x} cy={y} r={r} fill={PAPER} stroke="none" />;
+const PaperPath = ({ d, w = 2.2 }: { d: string; w?: number }) => <path d={d} stroke={PAPER} strokeWidth={w} fill="none" strokeLinecap="round" strokeLinejoin="round" />;
+const Blob = ({ d }: { d: string }) => <path d={d} fill={INK} stroke="none" />;
+
+export const THEMES: Record<string, Theme> = {
+  // Stalactites hang from the ceiling, stalagmites rise from the floor; close the cave.
+  cave: {
+    name: 'cave', prompt: 'Close the cave.',
+    ornaments: { down: ORN.bat, up: ORN.mushroom, ur: ORN.crystal, ll: ORN.snail, gap: ORN.sparkle },
+    upperBar: ({ x0, x1, mid }) => `M${x0 - 14} 54 V34 L${x0 + 10} 14 L${x0 + 50} 24 L${mid - 30} 4 L${mid + 24} 18 L${x1 - 50} 2 L${x1 - 14} 20 L${x1 + 14} 30 V54 Z`,
+    lowerBar: ({ x0, x1, mid }) => `M${x0 - 14} 146 H${x1 + 14} V178 L${x1 - 30} 190 L${mid + 10} 182 L${mid - 40} 194 L${x0 + 20} 186 L${x0 - 14} 176 Z`,
+    upperDeco: ({ mid }) => (
+      <>
+        <Dot x={mid - 6} y={36} r={2.2} /><Dot x={mid + 6} y={36} r={2.2} />
+        <Blob d={`M${mid - 70} 30 q6 -10 12 0 q-6 4 -12 0 Z M${mid - 60} 30 q6 10 12 0 q-6 -4 -12 0 Z`} />
+      </>
+    ),
+    lowerDeco: ({ x0, x1 }) => (
+      <>
+        <PaperPath d={`M${x0 + 30} 176 l6 -12 l6 12 Z M${x0 + 42} 176 l5 -8 l5 8 Z`} w={1.8} />
+        <PaperPath d={`M${x1 - 52} 178 l7 -14 l7 14 Z`} w={1.8} />
+        <Dot x={x1 - 30} y={170} r={1.6} /><Dot x={x1 - 22} y={166} r={1.2} />
+      </>
+    ),
+  },
+  // A thundercloud over a meadow: the lightning hides between them.
+  storm: {
+    name: 'storm', prompt: 'Bring the storm down.',
+    ornaments: { down: ORN.bird, up: ORN.tulip, ur: ORN.sun, ll: ORN.flower, gap: ORN.droplet },
+    upperBar: ({ x0, x1, mid, total }) => {
+      const a = x0 + total * 0.22, b = x1 - total * 0.22;
+      return `M${x0 - 6} 54 V38 Q${x0 - 16} 14 ${x0 + 14} 12 Q${a - 10} -16 ${a + 26} 2 Q${mid} -22 ${b - 20} -2 Q${b + 20} -14 ${x1 - 10} 12 Q${x1 + 18} 16 ${x1 + 6} 40 V54 Z`;
+    },
+    lowerBar: ({ x0, x1, mid }) => `M${x0 - 6} 146 H${x1 + 6} V162 Q${x1 + 6} 196 ${mid} 200 Q${x0 - 6} 196 ${x0 - 6} 162 Z`,
+    upperDeco: ({ mid }) => (
+      <>
+        <PaperPath d={`M${mid + 4} 8 l-8 14 h8 l-8 16`} w={2.6} />
+        <Dot x={mid - 60} y={20} r={2} /><Dot x={mid + 58} y={16} r={2} />
+      </>
+    ),
+    lowerDeco: ({ x0, x1 }) => (
+      <>
+        <PaperPath d={`M${x0 + 26} 178 v-10 M${x0 + 22} 170 q4 -8 8 0 M${x1 - 30} 180 v-12 M${x1 - 34} 170 q4 -8 8 0`} />
+        <Dot x={x0 + 26} y={166} r={2.4} /><Dot x={x1 - 30} y={166} r={2.4} />
+        <PaperPath d={`M${x0 + 50} 176 q6 -6 12 0 M${x1 - 60} 178 q6 -6 12 0`} />
+      </>
+    ),
+  },
+  // Icicles from a snowy roof meet the pines on the hill.
+  winter: {
+    name: 'winter', prompt: 'Let the icicles grow.',
+    ornaments: { down: ORN.snowflake, up: ORN.pine, ur: ORN.moon, ll: ORN.snowman, gap: ORN.star },
+    upperBar: ({ x0, x1 }) => `M${x0 - 10} 54 V38 Q${x0 - 10} 26 ${x0 + 2} 26 H${x1 - 2} Q${x1 + 10} 26 ${x1 + 10} 38 V54 Z`,
+    lowerBar: ({ x0, x1, mid }) => `M${x0 - 10} 146 H${x1 + 10} V170 Q${x1 + 10} 184 ${x1 - 4} 184 H${mid + 26} l-8 10 l-8 -10 H${x0 + 4} Q${x0 - 10} 184 ${x0 - 10} 170 Z`,
+    upperDeco: ({ x0, x1, mid }) => (
+      <>
+        <PaperPath d={`M${x0 + 24} 34 v8 m-4 -4 h8 m-3 -3 l6 6 m0 -6 l-6 6`} w={1.4} />
+        <PaperPath d={`M${x1 - 28} 36 v8 m-4 -4 h8 m-3 -3 l6 6 m0 -6 l-6 6`} w={1.4} />
+        <Dot x={mid} y={40} r={1.6} />
+      </>
+    ),
+    lowerDeco: ({ x0, x1 }) => (
+      <>
+        <Dot x={x0 + 30} y={172} r={5} /><Dot x={x0 + 30} y={162} r={3.4} />
+        <circle cx={x0 + 29} cy={161} r={0.9} fill={INK} /><circle cx={x0 + 32} cy={161} r={0.9} fill={INK} />
+        <PaperPath d={`M${x1 - 40} 180 l-6 -14 l-6 14 Z M${x1 - 28} 180 l-5 -10 l-5 10 Z`} w={1.6} />
+      </>
+    ),
+  },
+  // A crown rising to meet a chandelier.
+  crown: {
+    name: 'crown', prompt: 'Crown the king.',
+    ornaments: { down: ORN.diamond, up: ORN.heart, ur: ORN.star, ll: ORN.clover, gap: ORN.sparkle },
+    upperBar: ({ x0, x1, mid }) => `M${x0 - 4} 54 V40 Q${x0 - 4} 30 ${x0 + 8} 30 H${mid - 4} V0 H${mid + 4} V30 H${x1 - 8} Q${x1 + 4} 30 ${x1 + 4} 40 V54 Z`,
+    lowerBar: ({ x0, x1 }) => `M${x0 - 4} 146 H${x1 + 4} V186 Q${x1 + 4} 192 ${x1 - 2} 192 H${x0 + 2} Q${x0 - 4} 192 ${x0 - 4} 186 Z`,
+    upperDeco: ({ x0, x1, mid, total }) => (
+      <>
+        {[0.18, 0.36, 0.64, 0.82].map((t) => <Blob key={t} d={`M${x0 + total * t} 30 v-10 M${x0 + total * t - 3} 20 q3 -9 6 0 q-3 3 -6 0 Z`} />)}
+        {[0.18, 0.36, 0.64, 0.82].map((t) => <path key={`c${t}`} d={`M${x0 + total * t} 30 v-8`} stroke={INK} strokeWidth={2} />)}
+        <PaperPath d={`M${x0 + 16} 42 h${x1 - x0 - 32}`} w={1.4} />
+        <Dot x={mid} y={42} r={1.8} />
+      </>
+    ),
+    lowerDeco: ({ x0, x1, mid, total }) => (
+      <>
+        <PaperPath d={`M${x0 + 10} 170 h${x1 - x0 - 20}`} w={1.6} />
+        {[0.15, 0.5, 0.85].map((t) => <Dot key={t} x={x0 + total * t} y={180} r={3.2} />)}
+        {[0.32, 0.68].map((t) => <PaperPath key={t} d={`M${x0 + total * t - 4} 180 l4 -4 l4 4 l-4 4 Z`} w={1.4} />)}
+        <Dot x={mid} y={160} r={1.4} />
+      </>
+    ),
+  },
+  // The crocodile's snout and jaw.
+  croc: {
+    name: 'croc', prompt: 'Snap!',
+    ornaments: { down: ORN.fish, up: ORN.bubbles, ur: ORN.birds, ll: ORN.bone, gap: ORN.droplet },
+    upperBar: ({ x0, x1 }) => `M${x0 - 40} 54 V32 Q${x0 - 40} 14 ${x0 - 16} 14 H${x1 - 70} q10 -26 30 0 H${x1 + 4} Q${x1 + 28} 16 ${x1 + 28} 36 V54 Z`,
+    lowerBar: ({ x0, x1 }) => `M${x0 - 40} 146 H${x1 + 28} V168 Q${x1 + 28} 186 ${x1 + 6} 186 H${x0 - 10} Q${x0 - 40} 186 ${x0 - 40} 160 Z`,
+    upperDeco: ({ x0, x1 }) => (
+      <>
+        <Dot x={x1 - 55} y={10} r={3.6} /><circle cx={x1 - 54} cy={10} r={1.4} fill={INK} />
+        <Dot x={x0 - 28} y={26} r={1.8} /><Dot x={x0 - 20} y={24} r={1.4} />
+        <PaperPath d={`M${x0 + 10} 36 h10 M${x0 + 30} 36 h10 M${x0 + 50} 36 h10`} w={1.4} />
+      </>
+    ),
+    lowerDeco: ({ x0, x1 }) => (
+      <>
+        <PaperPath d={`M${x0 + 6} 168 q10 -8 20 0 M${x0 + 32} 168 q10 -8 20 0 M${x1 - 54} 168 q10 -8 20 0 M${x1 - 28} 168 q10 -8 20 0`} w={1.6} />
+        <Blob d={`M${x0 - 10} 186 q-8 14 6 18 q4 -10 -6 -18 Z M${x1 + 2} 186 q8 14 -6 18 q-4 -10 6 -18 Z`} />
+      </>
+    ),
+  },
+};
+
+const MARGIN = 32; // board edge to first/last stroke
+const GAP = 30; // between letters
 const other = (j: Jaw): Jaw => (j === 'upper' ? 'lower' : 'upper');
 
-export function wordLevel(word: string, note: string, room = 3): LevelBase & { kind: 'word' } {
+export function wordLevel(word: string, note: string, theme: Theme = THEMES.croc, room = 3): LevelBase & { kind: 'word' } {
   const letters = word.split('').map((ch) => {
     const g = GLYPHS[ch];
     if (!g) throw new Error(`Gap Words: no glyph for "${ch}"`);
@@ -129,7 +289,7 @@ export function wordLevel(word: string, note: string, room = 3): LevelBase & { k
   let edge = x0; // left edge of the current gap region
   letters.forEach((g, i) => {
     if (g.left !== 'flip' && g.left !== jaw) throw new Error(`Gap Words: "${word}" cannot be split into two jaws at letter ${i + 1}`);
-    regions.push({ jaw, d: poly([[edge, T], [x, T], [x, B], [edge, B]]) });
+    regions.push({ jaw, d: poly([[edge, T], [x, T], [x, B], [edge, B]]), kind: 'gap', at: [(edge + x) / 2 - (i === 0 ? 4 : 0), jaw === 'upper' ? 84 : 116] });
     strokes.push(...g.strokes(x));
     joints.push(...(g.joints?.(x) ?? []));
     regions.push(...g.regions(x));
@@ -137,18 +297,21 @@ export function wordLevel(word: string, note: string, room = 3): LevelBase & { k
     edge = x + g.w;
     x = edge + GAP;
   });
-  regions.push({ jaw, d: poly([[edge, T], [x1, T], [x1, B], [edge, B]]) });
+  regions.push({ jaw, d: poly([[edge, T], [x1, T], [x1, B], [edge, B]]), kind: 'gap', at: [(edge + x1) / 2 + 4, jaw === 'upper' ? 84 : 116] });
 
-  const upperBar = `M${x0} 30 Q${x0} 18 ${x0 + 12} 18 H${x1 - 12} Q${x1} 18 ${x1} 30 V54 H${x0} Z`;
-  const lowerBar = `M${x0} 146 H${x1} V170 Q${x1} 182 ${x1 - 12} 182 H${x0 + 12} Q${x0} 182 ${x0} 170 Z`;
-  const body = (j: Jaw) => [j === 'upper' ? upperBar : lowerBar, ...regions.filter((r) => r.jaw === j).map((r) => r.d)].join(' ');
-  const mid = (x0 + x1) / 2;
+  const frame: Frame = { x0, x1, mid: (x0 + x1) / 2, total };
+  const body = (j: Jaw) => [j === 'upper' ? theme.upperBar(frame) : theme.lowerBar(frame), ...regions.filter((r) => r.jaw === j).map((r) => r.d)].join(' ');
+  // Ornaments: jaw j draws inside the regions of the other jaw, which cover them once closed.
+  const ornaments = (j: Jaw) =>
+    regions
+      .filter((r) => r.jaw !== j && r.kind && r.at && theme.ornaments[r.kind])
+      .map((r, i) => <g key={i}>{theme.ornaments[r.kind!]!(r.at![0], r.at![1])}</g>);
 
   return {
     kind: 'word',
     room,
     answer: word,
-    prompt: 'Close the jaws.',
+    prompt: theme.prompt,
     note,
     cut: (): ReactNode => (
       <>
@@ -157,33 +320,16 @@ export function wordLevel(word: string, note: string, room = 3): LevelBase & { k
       </>
     ),
     pieces: {
-      lower: {
-        body: body('lower'),
-        deco: () => (
-          <>
-            <path d={`M${x0} 160 q-16 8 -10 24 M${x1} 160 q16 8 10 24`} stroke={INK} strokeWidth={7} fill="none" strokeLinecap="round" />
-            <Smile x={mid} y={168} w={16} />
-          </>
-        ),
-      },
-      upper: {
-        body: body('upper'),
-        deco: () => (
-          <>
-            <path d={`M${x0 + 20} 18 l-6 -22 l18 10 Z M${x1 - 20} 18 l6 -22 l-18 10 Z`} fill={INK} stroke="none" />
-            <Eye x={x0 + 0.3 * total} y={36} r={4.5} />
-            <Eye x={x1 - 0.3 * total} y={36} r={4.5} />
-          </>
-        ),
-      },
+      lower: { body: body('lower'), deco: () => <>{theme.lowerDeco(frame)}{ornaments('lower')}</> },
+      upper: { body: body('upper'), deco: () => <>{theme.upperDeco(frame)}{ornaments('upper')}</> },
     },
   };
 }
 
 export const WORD_LEVELS = [
-  wordLevel('WIN', '위턱·아래턱의 이빨은 사실 글자 사이의 빈 공간이에요. 맞물리면 이빨 틈만 남고, 그 틈이 W·I·N.'),
-  wordLevel('MIX', 'M의 지붕과 X의 윗삼각은 위턱, 나머지는 아래턱. 조각 하나만 보면 송곳니일 뿐이에요.'),
-  wordLevel('VIM', 'V 안쪽 삼각 이빨과 M 지붕 이빨이 위턱. 맞물리면 VIM.'),
-  wordLevel('NIM', '쐐기 이빨 둘이 맞물리면 N, 가운데 틈이 I, 그리고 M. 님(NIM)은 돌 가져가기 게임 이름이기도 해요.'),
-  wordLevel('MIXIN', '다섯 글자도 턱 두 개면 충분해요. 모든 획이 위턱과 아래턱 사이 틈이니까요. 탈출 성공!'),
+  wordLevel('WIN', '먹구름을 언덕 위로 내리면 번개 대신 글자가 쳐요. 구름의 고드름과 언덕의 봉우리는 글자 사이 빈 공간.', THEMES.storm),
+  wordLevel('MIX', '종유석과 석순이 맞물리면 동굴 입구가 닫히고, 남은 틈이 MIX. 어둠 속 눈 두 개가 보고 있어요.', THEMES.cave),
+  wordLevel('VIM', '지붕에서 자란 고드름이 언덕의 소나무를 만나면 VIM. 눈사람은 구경만.', THEMES.winter),
+  wordLevel('NIM', '왕관을 샹들리에까지 올리면 보석 사이로 NIM. 님(NIM)은 돌 가져가기 게임 이름이기도 해요.', THEMES.crown),
+  wordLevel('MIXIN', '악어가 입을 다물면 이빨 사이로 MIXIN. 다섯 글자도 턱 두 개면 충분해요. 탈출 성공!', THEMES.croc),
 ];
