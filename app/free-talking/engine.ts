@@ -15,6 +15,7 @@ type InputEvents = {
   voice(level: number): void; // 목소리가 들리는 동안 계속 호출 (0~1)
   partial(text: string): void; // 이번 차례에 지금까지 인식된 전체 문장
   fail(message: string): void; // 도중에 끊겼을 때
+  note(message: string): void; // 동작 기록에 남길 말
   done(): void;
   state(): State;
   waitMs(): number;
@@ -29,6 +30,7 @@ export interface SpeechInput {
   reset(): void; // 차례가 넘어갔다. 다음 partial은 빈 문장부터
   stop(): void;
   interrupt?(): void;
+  aiSpeaking?(on: boolean): void; // AI가 말하기 시작했거나 멈췄다
 }
 
 export interface EngineUI {
@@ -41,6 +43,7 @@ export interface EngineUI {
   ai(text: string): void;
   interrupted(spoken: number): void;
   unheard(): void;
+  notHearing(): void;
   replyFailed(): void;
   fail(message: string): void;
   scriptDone(): void;
@@ -58,6 +61,7 @@ interface Recognition {
   interimResults: boolean;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
+  onstart: (() => void) | null;
   onend: (() => void) | null;
   start(): void;
   abort(): void;
@@ -68,11 +72,28 @@ const recognitionClass = () => {
   return w.SpeechRecognition || w.webkitSpeechRecognition;
 };
 
+/* 휴대폰은 소리를 재생하면 음성 인식이 조용히 끊기곤 한다.
+   그래서 AI가 말하는 동안 마이크를 끄고, 말이 끝나면 새로 켠다. 이때 끼어들기는 버튼으로 한다. */
+export const isPhone = () => /Android|iPhone|iPad/i.test(navigator.userAgent)
+  || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); // iPad는 Mac이라고 알린다
+
+const MIC_ERROR: Record<string, string> = {
+  'not-allowed': '마이크나 음성 인식이 허용되지 않았습니다. 브라우저 설정에서 이 사이트의 마이크를 허용해 주세요.',
+  'service-not-allowed': '이 브라우저에서 음성 인식을 쓸 수 없습니다. 아이폰이면 Safari로 열고, 설정 > 일반 > 키보드에서 받아쓰기를 켜 주세요.',
+  'audio-capture': '마이크를 찾지 못했습니다. 다른 앱이 마이크를 쓰고 있지 않은지 확인해 주세요.',
+  network: '음성 인식 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.',
+};
+const micError = (code: string) => `${MIC_ERROR[code] ?? '음성 인식이 멈췄습니다.'} (${code})`;
+
 export class MicInput implements SpeechInput {
   private ev!: InputEvents;
   private on = false;
   private errors = 0;
   private rec: Recognition | null = null;
+  private phone = isPhone();
+  private paused = false;
+  private timer?: ReturnType<typeof setTimeout>;
+  private opened?: { ok(): void; no(e: Error): void }; // 첫 허용을 기다리는 동안만 있다
   private stream?: MediaStream;
   private ctx?: AudioContext;
   private vad?: ReturnType<typeof setInterval>;
@@ -83,11 +104,13 @@ export class MicInput implements SpeechInput {
 
   async start(ev: InputEvents) {
     this.ev = ev; this.on = true;
+    if (this.phone) { // 버튼을 누른 그 순간에 인식기를 켜야 허용 창이 뜬다
+      await new Promise<void>((ok, no) => { this.opened = { ok, no }; this.listen(); });
+      return;
+    }
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     if (!this.on) { stream.getTracks().forEach(t => t.stop()); return; }
-    // 휴대폰은 마이크를 두 곳에서 동시에 못 쓰는 경우가 많아 인식기만 쓴다.
-    if (/Android|iPhone|iPad/i.test(navigator.userAgent)) stream.getTracks().forEach(t => t.stop());
-    else { this.stream = stream; this.watchVolume(stream); }
+    this.stream = stream; this.watchVolume(stream);
     this.listen();
   }
 
@@ -112,6 +135,11 @@ export class MicInput implements SpeechInput {
     const SR = recognitionClass()!;
     const rec = this.rec = new SR();
     rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+    rec.onstart = () => {
+      if (rec !== this.rec) return;
+      this.ev.note('음성 인식 켜짐');
+      this.opened?.ok(); this.opened = undefined;
+    };
     rec.onresult = e => {
       if (rec !== this.rec) return;
       this.errors = 0;
@@ -122,18 +150,32 @@ export class MicInput implements SpeechInput {
       this.ev.partial(this.heard);
     };
     rec.onerror = e => {
-      if (rec !== this.rec || e.error === 'no-speech' || e.error === 'aborted') return;
+      if (rec !== this.rec || e.error === 'aborted') return;
+      this.ev.note('음성 인식 알림: ' + e.error);
+      if (e.error === 'no-speech') return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || ++this.errors >= 3) {
-        this.on = false; this.ev.fail('브라우저의 음성 인식을 쓸 수 없습니다 (' + e.error + ').');
+        this.on = false;
+        if (this.opened) { this.opened.no(new Error(micError(e.error))); this.opened = undefined; }
+        else this.ev.fail(micError(e.error));
       }
     };
     rec.onend = () => {
-      if (rec !== this.rec || !this.on) return;
+      if (rec !== this.rec) return;
       // 새 인식기는 빈 결과로 시작하므로, 말하는 도중이면 앞말을 남겨 둔다.
-      this.kept = this.heard;
-      setTimeout(() => { if (rec === this.rec && this.on) this.listen(); }, 150);
+      this.kept = this.heard; this.rec = null; this.listenIn(150);
     };
-    try { rec.start(); } catch { /* onend가 다시 시작한다 */ }
+    try { rec.start(); } catch { this.rec = null; this.listenIn(400); } // 앞 인식기가 덜 꺼졌다
+  }
+  private listenIn(ms: number) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => { if (this.on && !this.paused && !this.rec) this.listen(); }, ms);
+  }
+  private drop() { const old = this.rec; this.rec = null; old?.abort(); }
+
+  aiSpeaking(on: boolean) {
+    if (!this.phone) return;
+    this.paused = on;
+    if (on) this.drop(); else this.listenIn(300);
   }
 
   // AI 목소리가 마이크로 되돌아와 인식된 앞부분(3단어 이상 일치)을 지운다.
@@ -147,16 +189,10 @@ export class MicInput implements SpeechInput {
     return text;
   }
 
-  reset() {
-    this.kept = this.heard = '';
-    const old = this.rec; if (!old || !this.on) return;
-    this.rec = null; old.abort();
-    setTimeout(() => { if (this.on && !this.rec) this.listen(); }, 120);
-  }
+  reset() { this.kept = this.heard = ''; this.drop(); this.listenIn(120); }
 
   stop() {
-    this.on = false; clearInterval(this.vad);
-    const r = this.rec; this.rec = null; if (r) r.abort();
+    this.on = false; clearInterval(this.vad); clearTimeout(this.timer); this.drop();
     this.stream?.getTracks().forEach(t => t.stop());
     this.ctx?.close();
   }
@@ -244,6 +280,9 @@ export class BrowserVoice {
   }
 
   async speak(text: string, { signal, onProgress }: SpeakOptions) {
+    if (window.speechSynthesis) { // 앞 발화를 비우고, 휴대폰은 마이크에서 스피커로 바뀔 틈을 준다
+      speechSynthesis.cancel(); await new Promise(r => setTimeout(r, isPhone() ? 300 : 60));
+    }
     let at = 0;
     for (const s of text.match(/[^.!?]+[.!?]*\s*/g) || [text]) { // 긴 문장이 도중에 끊기는 Chrome 문제 회피
       if (signal.aborted) return;
@@ -280,9 +319,10 @@ export class BrowserVoice {
         this.onMuted(); estimate(true);
       };
       signal.addEventListener('abort', cut);
-      if (!voice) return silent();
+      if (!synth) return silent();
       u = this.keep = new SpeechSynthesisUtterance(s.trim());
-      u.voice = voice; u.lang = voice.lang; u.rate = 0.95;
+      if (voice) u.voice = voice; // 음성 목록이 늦게 뜨는 브라우저는 언어만 알려 줘도 읽는다
+      u.lang = voice?.lang ?? 'en-US'; u.rate = 0.95;
       u.onstart = () => { started = true; clearTimeout(guard); guard = setTimeout(cut, s.length * 200 + 5000); estimate(false); };
       u.onboundary = e => { exact = true; if (!over) progress(e.charIndex + (e.charLength || 0)); };
       u.onend = () => started ? finish() : silent(); // 소리 없이 바로 끝났다고 알리는 환경이 있다
@@ -311,6 +351,7 @@ export class Engine {
   private aiLine = '';
   private spoken = 0;
   private barged = false;
+  private everHeard = false; // 이번 대화에서 목소리를 한 번이라도 들었나
   private level = 0;
   private lastText = 0;
   private lastVoice = 0;
@@ -322,14 +363,20 @@ export class Engine {
 
   text() { return (this.prefix + ' ' + this.draft).trim(); }
   private need() { return this.waitMs() * (UNFINISHED.test(this.text()) ? 2 : 1); } // 말이 덜 끝난 듯하면 두 배 기다린다
-  private set(s: State) { if (s !== this.state) { this.state = s; this.since = now(); this.ui.state(s); } }
+  private set(s: State) {
+    if (s === this.state) return;
+    const was = this.state;
+    this.state = s; this.since = now(); this.ui.state(s);
+    if (s === 'speaking') this.input?.aiSpeaking?.(true);
+    else if (was === 'speaking') this.input?.aiSpeaking?.(false);
+  }
 
   private events(): InputEvents {
     const id = this.run;
     const live = <A extends unknown[]>(f: (...a: A) => void) => (...a: A) => { if (this.run === id && this.state !== 'idle') f(...a); };
     return {
       voice: live((l: number) => this.onVoice(l)), partial: live((t: string) => this.onPartial(t)),
-      fail: live((m: string) => this.ui.fail(m)), done: live(() => this.ui.scriptDone()),
+      fail: live((m: string) => this.ui.fail(m)), note: live((m: string) => this.ui.event(m)), done: live(() => this.ui.scriptDone()),
       state: () => this.state, waitMs: () => this.waitMs(), aiTurns: () => this.aiTurns,
       speakingFor: () => now() - this.since,
       aiText: () => this.state === 'speaking' ? this.aiLine : '',
@@ -339,7 +386,7 @@ export class Engine {
 
   async start(input: SpeechInput) {
     const id = ++this.run;
-    Object.assign(this, { prefix: '', draft: '', history: [], aiTurns: 0, aiLine: '', barged: false, level: 0, input });
+    Object.assign(this, { prefix: '', draft: '', history: [], aiTurns: 0, aiLine: '', barged: false, everHeard: false, level: 0, input });
     this.set('opening');
     await input.start(this.events());
     if (this.run !== id) return;
@@ -355,6 +402,7 @@ export class Engine {
   }
 
   takeTurn() { // 학습자가 차례를 가져온다
+    this.everHeard = true;
     if (this.state === 'speaking') {
       const t = now(); this.job!.abort(); this.barged = true;
       const h = this.history[this.history.length - 1]; h.heard = h.text.slice(0, this.spoken);
@@ -381,6 +429,7 @@ export class Engine {
       if (text && (quiet >= this.need() || t - this.lastText >= this.need() + 3500)) this.commit();
       else if (!text && (quiet >= this.waitMs() + 1500 || t - this.lastText >= 8000)) { this.ui.unheard(); this.barged = false; this.set('listening'); }
     }
+    if (!this.everHeard && this.state === 'listening' && t - this.since > 10000) { this.everHeard = true; this.ui.notHearing(); }
     this.ui.frame({ me: this.level, ai: this.state === 'speaking', hold: this.state === 'holding' ? quiet : 0, need: this.need() });
     this.level *= 0.55;
   }

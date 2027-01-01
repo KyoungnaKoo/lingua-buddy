@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { BrowserVoice, Engine, MicInput, ScriptInput, type EngineUI, type State } from './engine';
+import { BrowserVoice, Engine, isPhone, MicInput, ScriptInput, type EngineUI, type State } from './engine';
 import styles from './free-talking.module.css';
 
 type Mode = 'mic' | 'script';
@@ -45,7 +45,7 @@ function mount(root: HTMLElement) {
   const ui: EngineUI = {
     state(s) {
       if (s === 'idle') return;
-      $('state').textContent = LABEL[s]; cut.disabled = s !== 'speaking';
+      $('state').textContent = s === 'speaking' && isPhone() ? 'AI가 말하는 중. 끼어들려면 버튼을 누르세요' : LABEL[s]; cut.disabled = s !== 'speaking';
       if (s !== 'holding') $('timer').textContent = '';
       ui.event(LABEL[s]);
     },
@@ -76,8 +76,9 @@ function mount(root: HTMLElement) {
       aiRow.append(el('p', 'cut', '여기서 끼어들어 멈췄습니다')); bottom();
     },
     unheard() { notice('소리는 들렸지만 단어를 알아듣지 못했습니다. 다시 말해 주세요.'); },
+    notHearing() { notice('아직 목소리가 들리지 않습니다. 마이크 허용을 확인해 주세요. 계속 안 되면 아래 "기다리는 시간과 동작 기록"을 펼쳐 내용을 알려 주세요.'); },
     replyFailed() { meRow = null; notice('답을 받지 못했습니다. 다시 말해 주세요.'); },
-    fail(m) { begin('script', m + ' 대본 데모로 바꿨습니다.'); },
+    fail(m) { finish(m); },
     scriptDone() { notice('대본이 끝났습니다. 아래 칸에 영어로 치면 이어집니다. 치는 동안은 말하는 것으로, 손을 멈추면 침묵으로 봅니다.'); },
     frame(f) {
       if (f.hold) $('timer').textContent = (f.hold / 1000).toFixed(1) + ' / ' + (f.need / 1000).toFixed(1) + '초';
@@ -111,16 +112,18 @@ function mount(root: HTMLElement) {
     try { await engine.start(mode === 'mic' ? new MicInput() : new ScriptInput()); }
     catch (e) {
       if (engine.run !== run) return;
-      if (mode === 'mic') begin('script', '마이크를 쓸 수 없어 대본 데모로 시작했습니다. 브라우저의 마이크 권한을 확인해 주세요.');
-      else throw e;
+      console.error(e);
+      // PC의 getUserMedia 오류는 영어라 우리말 안내로 바꾼다.
+      finish(e instanceof DOMException ? `마이크를 쓸 수 없습니다. 브라우저의 마이크 권한을 확인해 주세요. (${e.name})` : (e as Error).message);
     }
+  }
+  function finish(why = '') {
+    engine.stop(); $('live').hidden = true; start.hidden = false;
+    $('intro').hidden = $('log').children.length > 0; start.textContent = '새 대화 시작'; notice(why);
   }
 
   start.onclick = () => begin(root.querySelector<HTMLInputElement>('[name=mode]:checked')!.value as Mode);
-  $('end').onclick = () => {
-    engine.stop(); $('live').hidden = true; start.hidden = false;
-    $('intro').hidden = $('log').children.length > 0; start.textContent = '새 대화 시작'; notice();
-  };
+  $('end').onclick = () => finish();
   cut.onclick = () => { if (engine.state !== 'speaking') return; engine.takeTurn(); engine.input?.interrupt?.(); };
   // 키보드도 목소리와 같은 길로 들어간다: 치는 중 = 말하는 중, 멈춤 = 침묵
   typed.oninput = () => {
@@ -134,7 +137,7 @@ function mount(root: HTMLElement) {
   if (MicInput.supported()) mic.checked = true;
   else {
     root.querySelector<HTMLInputElement>('[value=script]')!.checked = true; mic.disabled = true;
-    $('micHint').textContent = '이 브라우저는 음성 인식을 지원하지 않습니다. PC의 Chrome이나 Edge에서 열어 주세요.';
+    $('micHint').textContent = '이 브라우저는 음성 인식을 지원하지 않습니다. PC는 Chrome이나 Edge, 아이폰은 Safari에서 열어 주세요.';
   }
   start.disabled = false;
 
@@ -156,7 +159,7 @@ export default function FreeTalking({ fonts }: { fonts: string }) {
               <legend>입력 방법</legend>
               <label>
                 <input type="radio" name="mode" value="mic" />
-                <span>마이크로 직접 말하기<small id="micHint">PC의 Chrome이나 Edge에서 이어폰을 끼고 쓰는 것이 가장 정확합니다.</small></span>
+                <span>마이크로 직접 말하기<small id="micHint">PC는 Chrome이나 Edge, 아이폰은 Safari에서 여세요. 이어폰을 끼면 더 정확합니다.</small></span>
               </label>
               <label>
                 <input type="radio" name="mode" value="script" />
