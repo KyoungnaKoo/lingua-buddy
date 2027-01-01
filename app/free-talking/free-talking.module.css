@@ -1,0 +1,295 @@
+/* 이 페이지 안에만 적용된다. 전역 스타일(app/globals.css)은 건드리지 않는다. */
+.root {
+  --ground:#E8EFF6;
+  --sheet:#F7FAFD;
+  --ink:#17263C;
+  --muted:#4E5F78;
+  --line:#C3D0DF;
+  --me:#A22C74;
+  --ai:#1C67AB;
+  --say:var(--font-say),var(--font-ui),"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  --ui:var(--font-ui),"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+}
+.root :global(*) {
+  box-sizing:border-box;
+}
+.root :global([hidden]) {
+  display:none!important;
+}
+.root {
+  margin:0;
+  height:100vh;
+  height:100dvh;
+  display:grid;
+  grid-template-rows:1fr auto;
+  background:var(--ground);
+  color:var(--ink);
+  font:1rem/1.6 var(--ui);
+  word-break:keep-all;
+  overflow-wrap:anywhere;
+}
+.root :global(.wrap) {
+  width:100%;
+  max-width:740px;
+  margin:0 auto;
+  padding:0 20px;
+}
+.root :global(main) {
+  overflow-y:auto;
+}
+.root :global(main .wrap) {
+  padding-top:clamp(32px,8vh,88px);
+  padding-bottom:32px;
+}
+.root :global(h1) {
+  font:600 clamp(2.1rem,7vw,3.5rem)/1.3 var(--ui);
+  margin:0 0 16px;
+}
+.root :global(#intro p) {
+  max-width:34em;
+  margin:0 0 24px;
+  color:var(--muted);
+}
+.root :global(fieldset) {
+  border:0;
+  padding:0;
+  margin:0;
+  display:grid;
+  gap:4px;
+}
+.root :global(legend) {
+  padding:0;
+  margin-bottom:6px;
+  font-weight:600;
+}
+.root :global(fieldset label) {
+  display:grid;
+  grid-template-columns:22px 1fr;
+  gap:10px;
+  align-items:start;
+  padding:10px 0;
+  min-height:44px;
+  cursor:pointer;
+}
+.root :global(fieldset input) {
+  width:18px;
+  height:18px;
+  margin:4px 0 0;
+  accent-color:var(--ink);
+}
+.root :global(fieldset small) {
+  display:block;
+  color:var(--muted);
+  font-size:.9rem;
+}
+.root :global(#log) {
+  list-style:none;
+  margin:0;
+  padding:0;
+  display:grid;
+  gap:28px;
+}
+.root :global(#log .who) {
+  font-size:.875rem;
+  font-weight:600;
+}
+.root :global(.me .who) {
+  color:var(--me);
+}
+.root :global(.ai .who) {
+  color:var(--ai);
+}
+.root :global(.said) {
+  font:400 clamp(1.25rem,4vw,1.6rem)/1.4 var(--say);
+  margin:2px 0 0;
+}
+.root :global(.draft .said) {
+  color:var(--muted);
+}
+.root :global(.unheard) {
+  color:var(--muted);
+  text-decoration:line-through;
+  text-decoration-thickness:1px;
+}
+.root :global(.cut) {
+  font-size:.875rem;
+  color:var(--me);
+  margin:4px 0 0;
+}
+.root :global(.fix) {
+  margin:12px 0 0;
+  padding:12px 16px;
+  background:var(--sheet);
+  border-radius:8px;
+}
+.root :global(.fix dt) {
+  font:600 1.1rem/1.5 var(--say);
+}
+.root :global(.fix dt del) {
+  font-weight:400;
+  color:var(--muted);
+  margin-right:10px;
+}
+.root :global(.fix dt ins) {
+  text-decoration:underline;
+  text-decoration-color:var(--me);
+  text-decoration-thickness:2px;
+  text-underline-offset:4px;
+}
+.root :global(.fix dd) {
+  margin:0 0 10px;
+  color:var(--muted);
+  font-size:.95rem;
+}
+.root :global(.fix dd:last-child) {
+  margin:0;
+}
+.root :global(.nofix) {
+  margin:8px 0 0;
+  color:var(--muted);
+  font-size:.9rem;
+}
+.root :global(footer) {
+  background:var(--sheet);
+  border-top:1px solid var(--line);
+  padding:14px 0 16px;
+}
+.root :global(#live) {
+  display:grid;
+  gap:8px;
+}
+.root :global(#status) {
+  display:flex;
+  justify-content:space-between;
+  gap:12px;
+  align-items:baseline;
+}
+.root :global(#state) {
+  font-weight:600;
+}
+.root :global(#timer) {
+  color:var(--muted);
+  font-size:.9rem;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+.root :global(canvas) {
+  width:100%;
+  height:84px;
+  display:block;
+}
+.root :global(.key) {
+  display:flex;
+  gap:18px;
+  font-size:.8125rem;
+  color:var(--muted);
+}
+.root :global(.key b) {
+  font-weight:600;
+}
+.root :global(.key .m) {
+  color:var(--me);
+}
+.root :global(.key .a) {
+  color:var(--ai);
+}
+.root :global(.row) {
+  display:flex;
+  gap:10px;
+  margin-top:10px;
+}
+.root :global(button),
+.root :global(input[type=text]) {
+  font:inherit;
+  min-height:48px;
+  border-radius:8px;
+}
+.root :global(button) {
+  border:1px solid var(--ink);
+  background:transparent;
+  color:var(--ink);
+  padding:0 18px;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.root :global(button:hover:not(:disabled)) {
+  background:var(--ground);
+}
+.root :global(button:disabled) {
+  border-color:var(--line);
+  color:var(--muted);
+  cursor:default;
+}
+.root :global(#start) {
+  width:100%;
+  min-height:60px;
+  background:var(--ink);
+  color:var(--sheet);
+  font-weight:600;
+  font-size:1.15rem;
+}
+.root :global(#start:hover:not(:disabled)) {
+  background:#294064;
+}
+.root :global(#start:disabled) {
+  background:var(--muted);
+  color:var(--sheet);
+}
+.root :global(input[type=text]) {
+  flex:1;
+  min-width:0;
+  border:1px solid var(--muted);
+  background:#fff;
+  color:var(--ink);
+  padding:0 14px;
+}
+.root :global(:focus-visible) {
+  outline:3px solid var(--ai);
+  outline-offset:2px;
+}
+.root :global(#notice) {
+  margin:0 0 10px;
+  font-size:.95rem;
+}
+.root :global(#notice:empty) {
+  display:none;
+}
+.root :global(details) {
+  margin-top:8px;
+  font-size:.875rem;
+  color:var(--muted);
+}
+.root :global(summary) {
+  cursor:pointer;
+  padding:6px 0;
+}
+.root :global(details label) {
+  display:flex;
+  gap:10px;
+  align-items:center;
+  flex-wrap:wrap;
+  color:var(--ink);
+}
+.root :global(input[type=range]) {
+  accent-color:var(--ink);
+  height:32px;
+}
+.root :global(#events) {
+  margin:6px 0 0;
+  padding:0;
+  list-style:none;
+  max-height:110px;
+  overflow:auto;
+  font-variant-numeric:tabular-nums;
+}
+@media(max-width:520px) {
+  .root :global(.row) {
+    flex-wrap:wrap;
+  }
+  .root :global(.row input) {
+    flex-basis:100%;
+  }
+  .root :global(.row button) {
+    flex:1;
+  }
+}
