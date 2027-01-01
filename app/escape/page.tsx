@@ -48,7 +48,7 @@ const SLOTS: Record<number, [number, number][]> = {
 };
 
 const WORD_SLOTS: [number, number][] = [[100, -2], [220, 205]];
-const slotsFor = (level: Level) => (level.kind === 'word' ? WORD_SLOTS : (SLOTS[Object.keys(level.pieces).length] ?? SLOTS[4]));
+const slotsFor = (level: Level) => level.layout?.slots ?? (level.kind === 'word' ? WORD_SLOTS : (SLOTS[Object.keys(level.pieces).length] ?? SLOTS[4]));
 
 function initScene(level: Level): SceneState {
   const ids = Object.keys(level.pieces);
@@ -119,8 +119,10 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
     const d = drag.current;
     if (!d) return;
     const p = toSvg(e);
-    const nx = clamp(p.x - d.dx, -230, 230);
-    const ny = clamp(p.y - d.dy, -150, 150);
+    // Keep the piece inside the stage: half the viewBox each way (the piece centres start inside it).
+    const [lx, ly] = level.layout ? [270, 290] : [230, 150];
+    const nx = clamp(p.x - d.dx, -lx, lx);
+    const ny = clamp(p.y - d.dy, -ly, ly);
     setS((st) => ({ ...st, off: { ...st.off, [d.id]: { x: nx, y: ny } } }));
   };
 
@@ -131,7 +133,7 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
   return (
     <svg
       ref={svgRef}
-      viewBox={level.kind === 'word' ? '-100 -80 520 400' : '-80 -50 480 300'}
+      viewBox={level.layout?.viewBox ?? (level.kind === 'word' ? '-100 -80 520 400' : '-80 -50 480 300')}
       className="w-full h-full"
       fill="none"
       stroke={INK}
@@ -145,10 +147,14 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
       onPointerCancel={onUp}
     >
       <defs>
-        <mask id={maskId} maskUnits="userSpaceOnUse" x={-400} y={-400} width={1120} height={1000}>
-          <rect x={-400} y={-400} width={1120} height={1000} fill="white" />
-          {level.cut()}
-        </mask>
+        {/* One mask per piece: the level's strokes, plus whatever the piece itself cuts away. */}
+        {Object.keys(level.pieces).map((id) => (
+          <mask key={id} id={`${maskId}-${id}`} maskUnits="userSpaceOnUse" x={-400} y={-400} width={1120} height={1000}>
+            <rect x={-400} y={-400} width={1120} height={1000} fill="white" />
+            {level.cut()}
+            {level.pieces[id].cut?.()}
+          </mask>
+        ))}
       </defs>
       {s.top.map((id) => (
         <g
@@ -159,7 +165,7 @@ function Scene({ level, revealed, onReveal, locked }: { level: Level; revealed: 
         >
           <path d={level.pieces[id].body} fill="transparent" stroke="none" />
           <g data-piece={id}>
-            <g mask={`url(#${maskId})`}><path d={level.pieces[id].body} fill={INK} stroke="none" /></g>
+            <g mask={`url(#${maskId}-${id})`}><path d={level.pieces[id].body} fill={INK} fillRule={level.pieces[id].fillRule ?? 'nonzero'} stroke="none" /></g>
             {level.pieces[id].deco?.()}
           </g>
         </g>
@@ -384,7 +390,10 @@ export default function EscapePage() {
 
         <section className={`relative flex-1 flex flex-col items-center px-5 pt-5 pb-4 transition-colors duration-500 ${bg}`}>
           <div className="w-full rounded-[22px] bg-[#111] p-3 shadow-[0_0_40px_rgba(0,0,0,0.6)]">
-            <div className={`relative w-full ${level.kind === 'word' ? 'aspect-[4/3]' : 'aspect-[8/5]'} rounded-md bg-[#e9e5dc] paper-grain overflow-hidden flex items-center justify-center p-3 select-none ${shake ? 'animate-shake' : ''}`}>
+            <div
+              className={`relative w-full rounded-md bg-[#e9e5dc] paper-grain overflow-hidden flex items-center justify-center p-3 select-none ${shake ? 'animate-shake' : ''}`}
+              style={{ aspectRatio: level.layout?.aspect ?? (level.kind === 'word' ? '4 / 3' : '8 / 5') }}
+            >
               <Scene key={`${levelIndex}-${attempt}`} level={level} revealed={revealed} onReveal={onReveal} locked={status !== 'playing'} />
             </div>
             <div className="text-white text-center mt-3 min-h-[128px] flex flex-col items-center justify-center">

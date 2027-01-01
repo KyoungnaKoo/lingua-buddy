@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { WORD_LEVELS } from './words';
+import { SCENE_LEVELS } from './scenes';
 
 /* ------------------------------------------------------------------ */
 /*  Gap Letters: negative space.                                       */
@@ -12,7 +12,8 @@ import { WORD_LEVELS } from './words';
 /*  offset per piece and is solved when every offset agrees.           */
 /* ------------------------------------------------------------------ */
 
-export type Piece = { body: string; deco?: () => ReactNode };
+// cut: extra mask content for this piece only (black = cut away from this piece).
+export type Piece = { body: string; fillRule?: 'nonzero' | 'evenodd'; cut?: () => ReactNode; deco?: () => ReactNode };
 
 export type LevelBase = {
   room: number;
@@ -21,11 +22,14 @@ export type LevelBase = {
   note?: string;
   cut: () => ReactNode; // letter strokes, as mask content (black = cut away)
   pieces: Record<string, Piece>;
+  // Stage geometry for this level: the SVG viewBox, the stage's aspect ratio, and where the loose
+  // pieces wait (scene centre of each piece). Defaults depend on the level kind.
+  layout?: { viewBox: string; aspect: string; slots: [number, number][] };
 };
 // grid: pick the letter that appeared. word: type the word that appeared.
 export type Level = (LevelBase & { kind: 'grid'; options: string[] }) | (LevelBase & { kind: 'word' });
 
-export const ROOMS = ['ROOM 1 · LETTERS', 'ROOM 2 · WORDS'];
+export const ROOMS = ['ROOM 1 · HOLES'];
 export const INK = '#141414';
 export const PAPER = '#e9e5dc';
 const W = 16; // letter stroke width (the gap)
@@ -37,4 +41,4 @@ export const Smile = ({ x, y, w = 10 }: { x: number; y: number; w?: number }) =>
 export const Cut = ({ d }: { d: string }) => <path d={d} stroke="black" strokeWidth={W} fill="none" strokeLinecap="butt" strokeLinejoin="miter" />;
 export const Joint = ({ x, y }: { x: number; y: number }) => <circle cx={x} cy={y} r={W / 2} fill="black" stroke="none" />;
 
-export const LEVELS: Level[] = WORD_LEVELS;
+export const LEVELS: Level[] = SCENE_LEVELS;
