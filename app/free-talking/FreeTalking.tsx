@@ -28,7 +28,7 @@ const el = (tag: string, cls = '', text?: string) => {
 function mount(root: HTMLElement) {
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => root.querySelector<T>('#' + id)!;
   const typed = $<HTMLInputElement>('typed'), wait = $<HTMLInputElement>('wait'), tape = $<HTMLCanvasElement>('tape');
-  const cut = $<HTMLButtonElement>('cut'), start = $<HTMLButtonElement>('start');
+  const cut = $<HTMLButtonElement>('cut'), start = $<HTMLButtonElement>('start'), again = $<HTMLButtonElement>('again');
   let samples: { me: number; ai: number; hold: boolean }[] = [];
   let t0 = 0, muteTold = false;
   let meRow: HTMLElement | null = null, aiRow: HTMLElement | null = null;
@@ -45,7 +45,7 @@ function mount(root: HTMLElement) {
   const ui: EngineUI = {
     state(s) {
       if (s === 'idle') return;
-      $('state').textContent = s === 'speaking' && isPhone() ? 'AI가 말하는 중. 끼어들려면 버튼을 누르세요' : LABEL[s]; cut.disabled = s !== 'speaking';
+      $('state').textContent = s === 'speaking' && isPhone() ? 'AI가 말하는 중. 끼어들려면 버튼을 누르세요' : LABEL[s]; cut.disabled = s !== 'speaking'; again.disabled = s === 'speaking' || s === 'thinking';
       if (s !== 'holding') $('timer').textContent = '';
       ui.event(LABEL[s]);
     },
@@ -76,7 +76,8 @@ function mount(root: HTMLElement) {
       aiRow.append(el('p', 'cut', '여기서 끼어들어 멈췄습니다')); bottom();
     },
     unheard() { notice('소리는 들렸지만 단어를 알아듣지 못했습니다. 다시 말해 주세요.'); },
-    notHearing() { notice('아직 목소리가 들리지 않습니다. 마이크 허용을 확인해 주세요. 계속 안 되면 아래 "기다리는 시간과 동작 기록"을 펼쳐 내용을 알려 주세요.'); },
+    notHearing(d) { notice('아직 목소리가 글자로 들어오지 않습니다. "다시 듣기"를 누르고 말해 보세요. 계속 안 되면 입력 칸을 누르고 키보드의 마이크로 말해도 됩니다. [' + d + ']'); },
+    hearing() { notice(); },
     replyFailed() { meRow = null; notice('답을 받지 못했습니다. 다시 말해 주세요.'); },
     fail(m) { finish(m); },
     scriptDone() { notice('대본이 끝났습니다. 아래 칸에 영어로 치면 이어집니다. 치는 동안은 말하는 것으로, 손을 멈추면 침묵으로 봅니다.'); },
@@ -125,6 +126,8 @@ function mount(root: HTMLElement) {
   start.onclick = () => begin(root.querySelector<HTMLInputElement>('[name=mode]:checked')!.value as Mode);
   $('end').onclick = () => finish();
   cut.onclick = () => { if (engine.state !== 'speaking') return; engine.takeTurn(); engine.input?.interrupt?.(); };
+  again.hidden = !isPhone();
+  again.onclick = () => engine.input?.retry?.();
   // 키보드도 목소리와 같은 길로 들어간다: 치는 중 = 말하는 중, 멈춤 = 침묵
   typed.oninput = () => {
     if (engine.input instanceof ScriptInput) engine.input.stop();
@@ -180,6 +183,7 @@ export default function FreeTalking({ fonts }: { fonts: string }) {
             <div className="key"><span><b className="m">위</b> 나</span><span><b className="a">아래</b> AI</span><span><b>점선</b> 기다린 침묵</span></div>
             <div className="row">
               <input type="text" id="typed" autoComplete="off" autoCapitalize="off" spellCheck={false} aria-label="말 대신 영어로 입력" placeholder="말 대신 영어로 치기" />
+              <button id="again" hidden disabled>다시 듣기</button>
               <button id="cut" disabled>끼어들기</button>
               <button id="end">끝내기</button>
             </div>

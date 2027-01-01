@@ -31,6 +31,8 @@ export interface SpeechInput {
   stop(): void;
   interrupt?(): void;
   aiSpeaking?(on: boolean): void; // AI가 말하기 시작했거나 멈췄다
+  retry?(): void; // '다시 듣기' 버튼을 눌렀다
+  diagnosis?(): string; // 어느 단계까지 됐는지
 }
 
 export interface EngineUI {
@@ -43,7 +45,8 @@ export interface EngineUI {
   ai(text: string): void;
   interrupted(spoken: number): void;
   unheard(): void;
-  notHearing(): void;
+  notHearing(diagnosis: string): void;
+  hearing(): void; // 안 들리다가 들리기 시작했다
   replyFailed(): void;
   fail(message: string): void;
   scriptDone(): void;
@@ -62,6 +65,9 @@ interface Recognition {
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
   onstart: (() => void) | null;
+  onaudiostart: (() => void) | null;
+  onsoundstart: (() => void) | null;
+  onspeechstart: (() => void) | null;
   onend: (() => void) | null;
   start(): void;
   abort(): void;
@@ -92,6 +98,9 @@ export class MicInput implements SpeechInput {
   private rec: Recognition | null = null;
   private phone = isPhone();
   private paused = false;
+  private continuous = !isPhone(); // 휴대폰은 한 마디씩 듣고 다시 켜는 쪽이 안정적이다
+  private watchdog?: ReturnType<typeof setTimeout>;
+  private seen = { on: 0, audio: 0, sound: 0, speech: 0, result: 0, error: '-' };
   private timer?: ReturnType<typeof setTimeout>;
   private opened?: { ok(): void; no(e: Error): void }; // 첫 허용을 기다리는 동안만 있다
   private stream?: MediaStream;
@@ -105,6 +114,9 @@ export class MicInput implements SpeechInput {
   async start(ev: InputEvents) {
     this.ev = ev; this.on = true;
     if (this.phone) { // 버튼을 누른 그 순간에 인식기를 켜야 허용 창이 뜬다
+      // 소리 재생 뒤에도 마이크가 살아 있도록 둘 다 쓴다고 알린다 (Safari 16.4 이상)
+      const session = (navigator as { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = 'play-and-record';
       await new Promise<void>((ok, no) => { this.opened = { ok, no }; this.listen(); });
       return;
     }
@@ -134,14 +146,18 @@ export class MicInput implements SpeechInput {
   private listen() {
     const SR = recognitionClass()!;
     const rec = this.rec = new SR();
-    rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+    rec.lang = 'en-US'; rec.continuous = this.continuous; rec.interimResults = true;
     rec.onstart = () => {
       if (rec !== this.rec) return;
-      this.ev.note('음성 인식 켜짐');
+      this.seen.on++; this.ev.note('음성 인식 켜짐' + (this.continuous ? ' (이어 듣기)' : ''));
       this.opened?.ok(); this.opened = undefined;
     };
+    rec.onaudiostart = () => { this.seen.audio++; };
+    rec.onsoundstart = () => { this.seen.sound++; };
+    rec.onspeechstart = () => { this.seen.speech++; };
     rec.onresult = e => {
       if (rec !== this.rec) return;
+      this.seen.result++; clearTimeout(this.watchdog);
       this.errors = 0;
       const text = this.dropEcho(Array.from(e.results, r => r[0].transcript).join(' ').trim());
       if (!text) return;
@@ -151,7 +167,7 @@ export class MicInput implements SpeechInput {
     };
     rec.onerror = e => {
       if (rec !== this.rec || e.error === 'aborted') return;
-      this.ev.note('음성 인식 알림: ' + e.error);
+      this.seen.error = e.error; this.ev.note('음성 인식 알림: ' + e.error);
       if (e.error === 'no-speech') return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || ++this.errors >= 3) {
         this.on = false;
@@ -170,12 +186,32 @@ export class MicInput implements SpeechInput {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => { if (this.on && !this.paused && !this.rec) this.listen(); }, ms);
   }
-  private drop() { const old = this.rec; this.rec = null; old?.abort(); }
+  private drop() { clearTimeout(this.watchdog); this.watchdog = undefined; const old = this.rec; this.rec = null; old?.abort(); }
+
+  // 켜졌다고 하고는 아무 결과도 주지 않으면, 듣는 방식을 바꿔 새로 켠다.
+  private watch() {
+    clearTimeout(this.watchdog);
+    this.watchdog = setTimeout(() => {
+      if (!this.on || this.paused) return;
+      this.ev.note('8초 동안 인식 결과가 없어 다시 켬');
+      this.continuous = !this.continuous; this.kept = this.heard; this.drop(); this.listenIn(300); this.watch();
+    }, 8000);
+  }
+
+  retry() { // 버튼을 누른 그 순간에 켠다
+    if (!this.on || this.paused) return;
+    clearTimeout(this.timer); this.kept = this.heard; this.drop(); this.listen(); this.watch();
+  }
+
+  diagnosis() {
+    const s = this.seen;
+    return `켜짐 ${s.on} · 마이크 ${s.audio} · 소리 ${s.sound} · 말 ${s.speech} · 글자 ${s.result} · 오류 ${s.error}`;
+  }
 
   aiSpeaking(on: boolean) {
     if (!this.phone) return;
     this.paused = on;
-    if (on) this.drop(); else this.listenIn(300);
+    if (on) this.drop(); else { this.listenIn(300); this.watch(); }
   }
 
   // AI 목소리가 마이크로 되돌아와 인식된 앞부분(3단어 이상 일치)을 지운다.
@@ -352,6 +388,7 @@ export class Engine {
   private spoken = 0;
   private barged = false;
   private everHeard = false; // 이번 대화에서 목소리를 한 번이라도 들었나
+  private nextHint = 0;
   private level = 0;
   private lastText = 0;
   private lastVoice = 0;
@@ -386,7 +423,7 @@ export class Engine {
 
   async start(input: SpeechInput) {
     const id = ++this.run;
-    Object.assign(this, { prefix: '', draft: '', history: [], aiTurns: 0, aiLine: '', barged: false, everHeard: false, level: 0, input });
+    Object.assign(this, { prefix: '', draft: '', history: [], aiTurns: 0, aiLine: '', barged: false, everHeard: false, nextHint: 0, level: 0, input });
     this.set('opening');
     await input.start(this.events());
     if (this.run !== id) return;
@@ -402,7 +439,7 @@ export class Engine {
   }
 
   takeTurn() { // 학습자가 차례를 가져온다
-    this.everHeard = true;
+    if (!this.everHeard) { this.everHeard = true; if (this.nextHint) this.ui.hearing(); }
     if (this.state === 'speaking') {
       const t = now(); this.job!.abort(); this.barged = true;
       const h = this.history[this.history.length - 1]; h.heard = h.text.slice(0, this.spoken);
@@ -429,7 +466,9 @@ export class Engine {
       if (text && (quiet >= this.need() || t - this.lastText >= this.need() + 3500)) this.commit();
       else if (!text && (quiet >= this.waitMs() + 1500 || t - this.lastText >= 8000)) { this.ui.unheard(); this.barged = false; this.set('listening'); }
     }
-    if (!this.everHeard && this.state === 'listening' && t - this.since > 10000) { this.everHeard = true; this.ui.notHearing(); }
+    if (!this.everHeard && this.state === 'listening' && t - this.since > 7000 && t > this.nextHint) {
+      this.nextHint = t + 2000; this.ui.notHearing(this.input?.diagnosis?.() ?? '');
+    }
     this.ui.frame({ me: this.level, ai: this.state === 'speaking', hold: this.state === 'holding' ? quiet : 0, need: this.need() });
     this.level *= 0.55;
   }
