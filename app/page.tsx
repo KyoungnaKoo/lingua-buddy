@@ -155,13 +155,7 @@ export default function Home() {
             href="/riddle"
             className="inline-flex items-center gap-2 rounded-full bg-[#f3e6d4] text-[#8a6b4f] px-4 py-1.5 text-sm font-bold shadow hover:bg-[#ecdcc5]"
           >
-            🔍 Mystery Riddles — picture puzzle game
-          </Link>
-          <Link
-            href="/escape"
-            className="inline-flex items-center gap-2 rounded-full bg-[#1c1b19] text-[#f6efe4] px-4 py-1.5 text-sm font-bold shadow hover:bg-[#333]"
-          >
-            🗝️ Gap Letters &amp; Words — fit the shapes, read the gap
+            🔍 Mystery Riddles — 60 picture puzzles that teach English
           </Link>
         </div>
 
